@@ -178,3 +178,28 @@ test('the inherited plan-mode section still comes from the host patch', () => {
   const { ctx } = contextFor(syntheticHost());
   assert.equal(rowById(resolvedDefinition(ctx), 'plan-mode').config.section, 'Host plan text.\n');
 });
+
+test('a configured global skill tool supplies the loader before its fiber is ready', () => {
+  const { ctx } = contextFor(syntheticHost());
+  ctx.loader.entries = function* () {
+    yield { options: { id: 'tool-skill' }, disabled: false };
+  };
+  const definition = resolvedDefinition(ctx);
+  assert.equal(rowById(definition, 'tool-skill'), undefined);
+  assert.ok(rowById(definition, 'skill-filesystem'), 'the bundle provider is scoped in both cases');
+  assert.equal(rowsOf(definition).length, TOTAL_ROWS - 1);
+});
+
+test('a disabled or missing global skill tool leaves the preset loader in place', () => {
+  const { ctx } = contextFor(syntheticHost());
+  for (const entries of [
+    [{ options: { id: 'tool-skill' }, disabled: true }],
+    [{ options: { id: 'unrelated' }, disabled: false }],
+  ]) {
+    ctx.loader.entries = () => entries;
+    const definition = resolvedDefinition(ctx);
+    assert.match(rowById(definition, 'tool-skill').name, /^file:\/\/.*dsh-tool-skill\/lib\/index\.js$/);
+    assert.ok(rowById(definition, 'skill-filesystem'));
+    assert.equal(rowsOf(definition).length, TOTAL_ROWS);
+  }
+});

@@ -19,7 +19,7 @@ const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
-const { hostShapes } = require('./host-shape.cjs');
+const { hostShapes, assignAgentOptions } = require('./host-shape.cjs');
 
 const anchor = process.env.DSH_HOST_ANCHOR;
 if (!anchor || !path.isAbsolute(anchor)) throw new Error('Set DSH_HOST_ANCHOR to an absolute installed DSH host JS entry');
@@ -48,7 +48,7 @@ const log = (...args) => console.log('[model-switch-smoke]', ...args);
     fs.writeFileSync(configPath, yaml.dump(rows));
     fs.writeFileSync(path.join(temporary, 'package.json'), JSON.stringify({ name: 'omds-model-switch-smoke', private: true }));
     const smokeHome = path.join(temporary, 'home'); fs.mkdirSync(smokeHome);
-    const profileContext = { home: smokeHome, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-model-switch-smoke', startedBundles: [], bundles: [], overlays: [] };
+    const profileContext = { home: smokeHome, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-model-switch-smoke', startedBundles: [], bundles: [], overlays: [], overlayPaths: [] };
     ctx = await boot('omds-model-switch-smoke', configPath, [], (root) => { root.provide('profileContext', profileContext); }, pathToFileURL(anchor).href);
     log('booted');
 
@@ -98,7 +98,7 @@ const log = (...args) => console.log('[model-switch-smoke]', ...args);
           c.llm.registerAdapter(['fake'], new FakeAdapter());
           const rootId = 'model-switch-root-' + randomUUID();
           const parent = (await c.agents.create({ sessionId: rootId, meta: { cwd: process.cwd() } })).agent;
-          parent.options = { ...parent.options, provider: 'fake', model: 'route-a', reasoningEffort: 'max', maxTokens: 128000 };
+          assignAgentOptions(parent, { provider: 'fake', model: 'route-a', reasoningEffort: 'max', maxTokens: 128000 });
 
           // The "follow the session" path reads three host primitives on every
           // child request: the child's parentSession, the live agents registry,

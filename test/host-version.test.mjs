@@ -11,15 +11,15 @@ import {
   assertNativePresetRegistry,
 } from '../npm-package/lib/host-version.js';
 
-const range = '>=0.2.0-rc.2 <0.3.0-0';
-const admitted = ['0.2.0-rc.2', '0.2.0-rc.3', '0.2.0-rc.10', '0.2.0', '0.2.1-alpha.5', '0.2.1-rc.1', '0.2.1-rc.2', '0.2.1', '0.2.2-rc.1', '0.2.2', '0.2.99'];
-const rejected = ['0.1.2-rc.1', '0.1.5-rc.2', '0.1.5', '0.1.6', '0.2.0-alpha.9', '0.2.0-rc.1', '0.2.3-rc.1', '0.3.0-0', '0.3.0-rc.1', '0.3.0', '1.0.0'];
+const range = '>=0.2.0-rc.2 <0.4.0-0';
+const admitted = ['0.2.0-rc.2', '0.2.0-rc.3', '0.2.0-rc.10', '0.2.0', '0.2.1-alpha.5', '0.2.1-rc.1', '0.2.1-rc.2', '0.2.1', '0.2.2-rc.1', '0.2.2', '0.2.99', '0.3.0-rc.1', '0.3.0'];
+const rejected = ['0.1.2-rc.1', '0.1.5-rc.2', '0.1.5', '0.1.6', '0.2.0-alpha.9', '0.2.0-rc.1', '0.2.3-rc.1', '0.3.1-rc.1', '0.4.0-0', '0.4.0', '1.0.0'];
 
 test('both manifests declare the bounded upgrade policy for engines and all eight peers', () => {
   assert.equal(MIN_HOST_VERSION, '0.2.0-rc.2');
-  assert.equal(MAX_HOST_VERSION_EXCLUSIVE, '0.3.0-0');
-  assert.deepEqual(ADMITTED_PRERELEASE_CORES, ['0.2.0', '0.2.1', '0.2.2']);
-  assert.deepEqual(VERIFIED_HOST_VERSIONS, ['0.2.2-rc.4', '0.2.2-rc.1', '0.2.1-rc.5', '0.2.1-rc.3', '0.2.1-rc.2', '0.2.0-rc.2']);
+  assert.equal(MAX_HOST_VERSION_EXCLUSIVE, '0.4.0-0');
+  assert.deepEqual(ADMITTED_PRERELEASE_CORES, ['0.2.0', '0.2.1', '0.2.2', '0.3.0']);
+  assert.deepEqual(VERIFIED_HOST_VERSIONS, ['0.3.0-rc.1', '0.2.2-rc.4', '0.2.2-rc.1', '0.2.1-rc.5', '0.2.1-rc.3', '0.2.1-rc.2', '0.2.0-rc.2']);
   for (const file of ['../package.json', '../npm-package/package.json']) {
     const manifest = JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
     assert.equal(manifest.engines.dsh, range);
@@ -44,7 +44,7 @@ test('effective gate admits prereleases of allow-listed cores only', () => {
   assert.equal(hostVerdict('not-a-version').status, 'unknown');
   assert.equal(assertHostCompatible({ version: 'not-a-version' }).status, 'unknown');
   assert.match(hostVerdict('0.1.5').message, /DSH <=0\.1\.5 use oh-my-dsh-slim@0\.5\.3/);
-  assert.doesNotMatch(hostVerdict('0.3.0').message, /expected to be compatible/);
+  assert.doesNotMatch(hostVerdict('0.4.0').message, /expected to be compatible/);
 });
 
 // The 0.7.0 line deliberately diverges from npm's implicit prerelease rule for

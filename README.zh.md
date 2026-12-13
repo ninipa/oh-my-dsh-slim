@@ -1,16 +1,16 @@
 # oh-my-dsh-slim
 
-**oh-my-dsh-slim · 0.8.10 · DSH 0.2 兼容版本线**
+**oh-my-dsh-slim · 0.8.11 · DSH 0.2–0.3 兼容版本线**
 
 在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）中适配
 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) 的角色委派体系：
 **orchestrator + 5 个启用的专职角色**，交付为从插件组合包挂载的**声明式原生 agent 预设**，
 不是独立应用，也不需要手工复制预设目录。
 
-> **宿主范围：`>=0.2.0-rc.2 <0.3.0-0`；实测宿主：DSH 0.2.0-rc.2、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.5、0.2.2-rc.1 与 0.2.2-rc.4（完整零模型矩阵）。DSH 0.2.2-rc.3 另在官方桌面以 3 路真实委派验证。**
-> 门禁是 per-core 白名单：0.2.0、0.2.1 与 0.2.2 的预发布/稳定/后续补丁放行；更高 minor 或更高补丁的
-> 预发布 core（例如 `0.2.3-rc.1`）会被拒绝，直到有版本明确放行。
-> 升级策略：所需 API 不变时维持 0.2 版本线兼容，验证新宿主后才宣称实测支持；0.3 版本线另行审查。
+> **宿主范围：`>=0.2.0-rc.2 <0.4.0-0`；实测宿主：DSH 0.2.0-rc.2、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.5、0.2.2-rc.1、0.2.2-rc.4、0.2.2-rc.5 与 0.3.0-rc.1（0.2.2 与 0.3 两条线均为完整零模型矩阵）。DSH 0.2.2-rc.3 另在官方桌面以 3 路真实委派验证。**
+> 门禁是 per-core 白名单：0.2.0、0.2.1、0.2.2 与 0.3.0 的预发布/稳定/后续补丁放行；未列入 core 的
+> 预发布（例如 `0.3.1-rc.1`、`0.2.3-rc.1`）会被拒绝，直到有版本明确放行。
+> 升级策略：所需 API 不变时维持 0.2 与 0.3 两条版本线兼容，验证新宿主后才宣称实测支持。
 > **DSH ≤0.1.5 请继续使用 `oh-my-dsh-slim@0.5.3`。** 中间版本需要升级 DSH。
 > 0.6.1 已通过 101 项自动测试、六项隔离已安装宿主基础组合 smoke，以及 web 组合传输层五项哨兵
 > （web smoke 已在普通 npm/CLI 宿主上独立复现）。用户接受中文待办网页的桌面委派复测为成功；
@@ -18,6 +18,15 @@
 
 Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署名。
 见 [LICENSE](./LICENSE)。English version: [README.md](./README.md)。
+
+> **0.8.11（2026-12-13）：接入 0.3 版本线，并内置 verification-planning 技能。** DSH 0.3.0-rc.1 是
+> 新 minor 线的首个版本，门禁在明确放行前会拒绝它：`engines.dsh` 与 8 个 peer 现在都放行
+> `>=0.2.0-rc.2 <0.4.0-0`。所需 API 都还在，但宿主有三处搬家：`ToolRuntime` 改用
+> `names(scope).restrictable`（不再有 `view(scope).restrictableNames`）；委派工具描述不再携带
+> 子模型选择句；技能 catalog 改由预设组合作用域发布，不再按 `tools.get('skill', agent)` 判断该
+> Agent 是否可见。角色组合现在按宿主形状读取、自己声明「省略 provider/model/reasoning_effort」的
+> 规则，并对工具面拿不到 `skill` 的角色子级丢弃 catalog 消息。已在 0.3.0-rc.1 与 0.2.2-rc.5 双线
+> 验证：T0、207 项套件、8 个 smoke 全绿。
 
 > **0.8.10（2026-11-18）：适配 DSH 0.2.2-rc.2–rc.4。** 从 0.2.2-rc.2 起，宿主把委派结果从 session id
 > 改成子代理名字（`agent-1`），并扁平化 activation 参数、在自己的 base 组合里真正关闭了
@@ -102,6 +111,16 @@ Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署�
 **reported 不等于 settled**；正式结束通知后再整合。`subagent_result` 只读已结束子代理最终消息，
 不唤醒子代理、不消耗额外模型回合。
 
+## 验证规划技能
+
+遇到复杂改动时，主代理可以通过 DSH 原生 `skill` 工具加载 `verification-planning`。例如，告诉主代理
+「用 verification-planning 规划一下，怎么验证切换模型后，同一会话的下一次委派会立即使用新模型。」
+这份指南帮助主代理在动手前确定可观察的结果、选择针对性的检查并指定验证负责人。
+
+这份 Markdown 随内置「极简角色委派」和它派生的命名配置提供，仅在这些预设的主代理中使用。
+指南和 `simplify`、`step-back` 的角色提示词调整参考了
+[oh-my-opencode-slim v3.0.8](https://github.com/alvinunreal/oh-my-opencode-slim/tree/v3.0.8/src/skills)。
+
 ## Council 议会（0.8.0）
 
 三个只读议员席位加一个零工具合成器：把同一个问题交给多个模型独立分析，再合成一份带共识等级的
@@ -132,7 +151,7 @@ Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署�
 桌面 App 的 `desktop` profile **只能通过桌面插件管理器管理**，不能使用 `dsh plugin --profile desktop`。在管理器的安装入口填写固定版本：
 
 ```text
-oh-my-dsh-slim@0.8.10
+oh-my-dsh-slim@0.8.11
 ```
 
 请按发布说明中的明确版本安装，不要依赖浮动 tag，也不要替换为持续变动的开发分支。
@@ -142,7 +161,7 @@ oh-my-dsh-slim@0.8.10
 以下 CLI 命令仅适用于非桌面管理的 profile：
 
 ```bash
-dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.10
+dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.11
 ```
 
 本地 checkout 也可——安装仓库根目录即可，其 export map 提供与发布包相同的模块：

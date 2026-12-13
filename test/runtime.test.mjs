@@ -146,7 +146,11 @@ for (const scoped of [false, true]) test(`actual stock registration keeps role d
   const requests = [];
   const activations = [];
   const parent = { id: parentId, options: { provider: 'parent-provider', model: 'parent-model' },
-    ctx: { scope: compositionScope, get: key => key === 'tools' ? { view: scope => { assert.equal(scope, compositionScope); return { restrictableNames: new Set(['read', 'write', 'edit', 'pwsh']) }; } } : undefined } };
+    ctx: { scope: compositionScope, get: key => key === 'tools' ? {
+      // 0.3.0 reads names(scope).restrictable; 0.2.x reads view(scope).restrictableNames.
+      names: scope => { assert.equal(scope, compositionScope); return { restrictable: new Set(['read', 'write', 'edit', 'pwsh']) }; },
+      view: scope => { assert.equal(scope, compositionScope); return { restrictableNames: new Set(['read', 'write', 'edit', 'pwsh']) }; },
+    } : undefined } };
   const originalGet = ctx.get;
   ctx.get = function (key) { return key === 'llm' ? { resolveCallConfig: async () => {} } : originalGet.call(this, key); };
   // 0.2.0 starts through startContinuable/start; 0.2.1 through startActivation.
@@ -203,23 +207,40 @@ for (const scoped of [false, true]) test(`actual stock registration keeps role d
 
 test('actual ToolRuntime restrict accepts a normalized role filter and preserves empty allow', { skip: referenceSkip('dsh-tools') }, async () => {
   const source = readFileSync(referenceFile('dsh-tools'), 'utf8');
-  const method = (name, end) => source.slice(source.indexOf(`\n\t${name}(`), source.indexOf(end, source.indexOf(`\n\t${name}(`)));
+  // `names()` also exists on the private layer class, so locate the runtime's
+  // own method by its signature (and from the end of the file).
+  const method = (signature, end) => {
+    const at = source.lastIndexOf(`\n\t${signature}`);
+    return at < 0 ? '' : source.slice(at, source.indexOf(end, at));
+  };
   // Execute the actual bundled ToolRuntime methods with only layer storage seams.
-  const view = new Function(`return { ${method('view', '\n\t/**')} }.view;`)();
-  const restrict = new Function('scopeOf', `return { ${method('restrict', '\n\t/**')} }.restrict;`)(ctx => ctx.scope);
+  // 0.3.0 replaced `view(scope).restrictableNames` with `names(scope).restrictable`,
+  // so the seam carries whichever reads this host ships and the production
+  // precedence is asserted below.
+  const view = source.includes('\n\tview(scope) {') ? new Function(`return { ${method('view(scope) {', '\n\t/**')} }.view;`)() : undefined;
+  const names = source.includes('\n\tnames(scope) {')
+    ? new Function('scopeOf', `return { ${method('names(scope) {', '\n\t/**')} }.names;`)(ctx => ctx.scope)
+    : undefined;
+  const restrict = new Function('scopeOf', `return { ${method('restrict(filter) {', '\n\t/**')} }.restrict;`)(ctx => ctx.scope);
   const scope = {};
   const entries = new Map(['read', 'write', 'edit'].map(name => [name, {}]));
   const restrictions = [];
-  const own = { tools: new Map(), admits: () => true };
-  const runtime = { ctx: { scope }, view, restrict, modeFor: () => 'native', layers: {
-    global: { tools: entries }, chainLayers: () => [own], peek: () => own,
+  const own = { tools: new Map(), admits: () => true, names: () => [] };
+  const runtime = { ctx: { scope }, view, names, restrict, modeFor: () => 'native', read: (read) => read(), layers: {
+    global: { tools: entries, names: () => [...entries.keys()] }, chainLayers: () => [own], peek: () => own,
     effect: (ctx, callback) => callback({ restrictions: { append: filter => restrictions.push(filter) } }),
   } };
   assert.equal(runtime.restrictableNames, undefined);
-  assert.throws(() => runtime.restrict({ deny: ['skill'] }), /unknown global tool/);
-  // role-composition normalizes against the child's restrictableNames before
+  // 0.2.x validates both lists; 0.3.0 validates only `allow` ("deny accepts any
+  // name, so a scope can deny a tool before anything offers it"). An allow name
+  // the child cannot inherit is the error in both.
+  assert.throws(() => runtime.restrict({ allow: ['skill'] }), /unknown (global|inherited) tool/);
+  // role-composition normalizes against what the child can inherit before
   // calling restrict; unknown names are dropped, never forwarded.
-  const filter = fitFilterToKnown({ allow: ['read', 'skill'], deny: ['write', 'skill'] }, runtime.view(scope).restrictableNames);
+  const known = typeof runtime.names === 'function'
+    ? runtime.names(scope).restrictable
+    : runtime.view(scope).restrictableNames;
+  const filter = fitFilterToKnown({ allow: ['read', 'skill'], deny: ['write', 'skill'] }, known);
   assert.deepEqual(filter, { allow: ['read'], deny: ['write'] });
   runtime.restrict(filter);
   assert.deepEqual([...restrictions[0].allow], ['read']);

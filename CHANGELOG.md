@@ -4,6 +4,47 @@ All notable changes to oh-my-dsh-slim. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions match npm
 package releases where applicable.
 
+## [0.8.11] — On-demand verification planning; DSH 0.3.0-rc.1
+
+- **Bundled Markdown skill.** The main agent of the built-in preset or a named OMDS profile can
+  load `verification-planning` with DSH's native `skill` tool. The guide helps turn a complex change
+  into observable behavior and a focused verification plan before implementation.
+- **Simplification reviews.** Oracle now identifies the behavior a suggested simplification must
+  preserve and proposes a minimal regression check.
+- **Reassess accumulating patches.** The main agent revisits the approach when repeated fixes
+  add exceptions, compatibility shims, or parallel paths.
+
+### DSH 0.3.0-rc.1
+
+0.3.0 is the first release of a new minor line, so it was refused by admission until this release
+named it. The required APIs survived; three host-side moves did not.
+
+- **Host range covers the 0.3 line.** `engines.dsh` and all eight peers widen to
+  `>=0.2.0-rc.2 <0.4.0-0`, `ADMITTED_PRERELEASE_CORES` gains `0.3.0`, and
+  `VERIFIED_HOST_VERSIONS` gains `0.3.0-rc.1`. `0.3.1` prereleases stay refused until a release
+  admits them.
+- **ToolRuntime name read.** 0.3 replaced `view(scope).restrictableNames` with
+  `names(scope).restrictable` (and dropped `schemas()`/`executable()`). Role composition reads
+  whichever shape the running host exposes, so a configured role filter is still normalized
+  against what the child can inherit before `restrict()` sees it.
+- **Route sentence restored.** 0.3 moved the child-model-selection sentence out of the delegation
+  description and into the `provider`/`model`/`reasoning_effort` parameter descriptions. The role
+  wrapper now states the omission rule itself when the host carries no known marker, instead of
+  shipping a description with no route guidance at all.
+- **Skill catalog stripped for restricted roles.** 0.2.2 gated its catalog on
+  `tools.get('skill', agent)`; 0.3 publishes it from the preset composition scope without that
+  check, so a read-only seat was told to call a tool its own filter had removed. A role child whose
+  surface cannot offer `skill` now drops `skill-catalog` messages in its own `agent/pre-step`.
+- **Host rows and fixtures.** The 0.3 base patch renames `tool-executor-*` to `tool-registry-*`,
+  replaces `tool-working-directory` with `working-directory-context`, drops the `tool-fs`
+  `applyPatch` key and the `tool-subagent-list-agents` row entirely. The row audit stays green with
+  the `list_agents` row silently omitted (already the 0.8.7 behavior); fixtures learn the 0.3
+  shapes (`profileContext.overlayPaths`, `agent.model` route reads, `webserver/entry-url` login
+  URL, `tools.include` catalog registration).
+- **Verified** against 0.3.0-rc.1 and 0.2.2-rc.5: T0 (including the host-row audit), 207 tests and
+  all eight smokes on both lines.
+
+
 ## [0.8.10] — DSH 0.2.2-rc.2–rc.4: children are named, not numbered
 
 0.8.9 verified the 0.2.2 core on rc.1 only. From 0.2.2-rc.2 the host changed the delegation

@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import yaml from 'js-yaml';
 import { plugins } from '../npm-package/preset/preset.js';
 import { stockConfig } from '../npm-package/preset/roles.js';
 import { ADMITTED_PRERELEASE_CORES, VERIFIED_HOST_VERSIONS, hostVerdict } from '../npm-package/lib/host-version.js';
@@ -74,13 +75,15 @@ check(rootManifest.engines?.dsh === engines, 'root engines.dsh matches the packa
 // The host's manifest gate uses includePrerelease:true; ours is npm-default
 // semantics plus an explicit per-core allow-list (0.7.0). Keep both intents
 // pinned so a future edit cannot silently widen or narrow admission.
-check(JSON.stringify(ADMITTED_PRERELEASE_CORES) === '["0.2.0","0.2.1","0.2.2"]',
+check(JSON.stringify(ADMITTED_PRERELEASE_CORES) === '["0.2.0","0.2.1","0.2.2","0.3.0"]',
   `prerelease cores are explicit (${JSON.stringify(ADMITTED_PRERELEASE_CORES)})`);
-check(VERIFIED_HOST_VERSIONS.includes('0.2.2-rc.4') && VERIFIED_HOST_VERSIONS.includes('0.2.2-rc.1')
-  && VERIFIED_HOST_VERSIONS.includes('0.2.1-rc.2') && VERIFIED_HOST_VERSIONS.includes('0.2.0-rc.2'),
+check(VERIFIED_HOST_VERSIONS.includes('0.3.0-rc.1') && VERIFIED_HOST_VERSIONS.includes('0.2.2-rc.4')
+  && VERIFIED_HOST_VERSIONS.includes('0.2.2-rc.1') && VERIFIED_HOST_VERSIONS.includes('0.2.1-rc.2')
+  && VERIFIED_HOST_VERSIONS.includes('0.2.0-rc.2'),
   `verified hosts name both lines (${VERIFIED_HOST_VERSIONS.join(', ')})`);
 check(hostVerdict('0.2.1-rc.2').status === 'ok', 'gate admits the 0.2.1 line');
 check(hostVerdict('0.2.2-rc.4').status === 'ok', 'gate admits the verified 0.2.2 prerelease');
+check(hostVerdict('0.3.0-rc.1').status === 'ok', 'gate admits the verified 0.3.0 prerelease');
 check(hostVerdict('0.2.3-rc.1').status === 'unsupported', 'gate still refuses an unverified new prerelease core');
 
 // --------------------------------------------------- published file surface
@@ -89,6 +92,18 @@ for (const required of ['lib', 'client', 'preset', 'cordis.patch.yml', 'LICENSE'
   check(files.includes(required), `files[] ships ${required}`);
 }
 check(typeof pkgManifest.scripts?.prepare === 'string' && /README\.md/.test(pkgManifest.scripts.prepare), 'prepare copies README/CHANGELOG into the published package');
+const skillPath = 'npm-package/preset/skills/verification-planning/SKILL.md';
+const skill = existsSync(join(root, skillPath)) ? read(skillPath) : '';
+const skillDocument = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(skill);
+if (skillDocument) {
+  const metadata = yaml.load(skillDocument[1], { schema: yaml.JSON_SCHEMA });
+  check(metadata?.name === 'verification-planning'
+    && typeof metadata.description === 'string' && metadata.description.trim() !== ''
+    && metadata['user-invocable'] === false && metadata['disable-model-invocation'] !== true
+    && skillDocument[2].trim() !== '', 'bundled verification-planning has a model-invocable Markdown body and disables slash injection');
+} else {
+  fail('bundled verification-planning is missing or has no frontmatter at ' + skillPath);
+}
 
 // ------------------------------------------------------------------- docs
 const version = rootManifest.version;

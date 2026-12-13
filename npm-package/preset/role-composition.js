@@ -85,10 +85,32 @@ export async function composeChild(agent, ctx, scopeOf) {
   const filter = roleFilter(roleId, roleConfig);
   if (filter === undefined) return 'ok';
   const tools = agent.ctx.get?.('tools') ?? agent.ctx.tools;
-  const known = tools?.view?.(scopeOf(agent.ctx))?.restrictableNames;
+  // 0.3.0 replaced `view(scope).restrictableNames` with `names(scope)` returning
+  // `{ restrictable, known }`; 0.2.x keeps the older view object. Read whichever
+  // shape the running host exposes so a configured filter is still normalized
+  // against what this child can actually inherit.
+  const known = tools?.names?.(scopeOf(agent.ctx))?.restrictable
+    ?? tools?.view?.(scopeOf(agent.ctx))?.restrictableNames;
   // No catch: this is the role's permission boundary. A host that cannot
   // enforce it must fail the delegation, not run the child unconstrained.
-  tools.restrict(fitFilterToKnown(filter, known));
+  const normalized = fitFilterToKnown(filter, known);
+  tools.restrict(normalized);
+
+  // 0.2.2 gated its skill catalog on `tools.get('skill', agent)`; 0.3.0 publishes
+  // the catalog from the preset composition scope without that check, so a
+  // read-only role would be told to call `skill` after this filter removed it.
+  // Strip the catalog for any child whose surface cannot offer that tool.
+  const excludesSkill = normalized.allow !== undefined
+    ? !normalized.allow.includes('skill')
+    : (normalized.deny ?? []).includes('skill');
+  if (excludesSkill && typeof agent.ctx.on === 'function') {
+    agent.ctx.on('agent/pre-step', async (payload, next) => {
+      const decision = await next();
+      if (decision.kind === 'reject') return decision;
+      const kept = decision.messages.filter((message) => message?.source?.kind !== 'skill-catalog');
+      return kept.length === decision.messages.length ? decision : { ...decision, messages: kept };
+    }, { prepend: true });
+  }
   return 'ok';
 }
 

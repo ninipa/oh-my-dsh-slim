@@ -37,4 +37,46 @@ function hostShapes(requireHost) {
   };
 }
 
-module.exports = { flatActivation, hostShapes };
+/**
+ * Read the tool names a prompt assembly actually saw, across host shapes.
+ *
+ * 0.2.2 detached declarations from the assembly waterfall and carried the
+ * admitted Map on `context.toolSet`; 0.3.0 removed both `toolSet` and
+ * `ToolRuntime.schemas()`, leaving `visible(scope)` as the restriction-aware
+ * read of the same set. Older lines expose `view(scope)`/`schemas(scope)`.
+ * @param context - the `system-prompt/assemble` context.
+ * @returns tool names in host order (empty when no shape matches).
+ */
+function visibleToolNames(context) {
+  const scope = context?.scope;
+  const toolSetView = typeof context?.toolSet?.view === 'function' ? context.toolSet.view(scope) : undefined;
+  if (typeof toolSetView?.keys === 'function') return [...toolSetView.keys()];
+  if (Array.isArray(context?.tools)) return context.tools.map((tool) => tool?.name);
+  const tools = context?.agent?.ctx?.tools;
+  if (typeof tools?.visible === 'function') return [...tools.visible(scope).keys()];
+  // 0.2.x `schemas(scope)` is the admitted step set; its `view(scope)` is the
+  // restriction view without tool names, so it comes last and only when it
+  // actually lists names.
+  if (typeof tools?.schemas === 'function') return tools.schemas(scope).map((tool) => tool?.name);
+  const view = typeof tools?.view === 'function' ? tools.view(scope) : undefined;
+  if (typeof view?.keys === 'function') return [...view.keys()];
+  return [];
+}
+
+/**
+ * Set an Agent's route options for a fixture.
+ *
+ * 0.3.0 hands a model reader (`agent.model`, an AgentModel) the same options
+ * object the loop captured at construction, so replacing `agent.options` would
+ * leave the reader on the old, routeless object. Mutate in place instead.
+ * @param agent - the fixture Agent.
+ * @param patch - provider/model/effort fields to set.
+ * @returns the same agent.
+ */
+function assignAgentOptions(agent, patch) {
+  if (agent.options !== null && typeof agent.options === 'object') Object.assign(agent.options, patch);
+  else agent.options = { ...patch };
+  return agent;
+}
+
+module.exports = { flatActivation, hostShapes, visibleToolNames, assignAgentOptions };

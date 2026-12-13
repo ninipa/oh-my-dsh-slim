@@ -16,6 +16,7 @@ const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
+const { visibleToolNames, assignAgentOptions } = require('./host-shape.cjs');
 
 const anchor = process.env.DSH_HOST_ANCHOR;
 if (!anchor || !path.isAbsolute(anchor)) throw new Error('Set DSH_HOST_ANCHOR to an absolute installed DSH host JS entry');
@@ -55,7 +56,7 @@ fs.writeFileSync(CONFIG_PATH, JSON.stringify({ roles: { 'councillor-alpha': { en
     fs.writeFileSync(configPath, yaml.dump(rows));
     fs.writeFileSync(path.join(temporary, 'package.json'), JSON.stringify({ name: 'omds-real-role-smoke', private: true }));
     const smokeHome = path.join(temporary, 'home'); fs.mkdirSync(smokeHome);
-    const profileContext = { home: smokeHome, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-real-role-smoke', startedBundles: [], bundles: [], overlays: [] };
+    const profileContext = { home: smokeHome, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-real-role-smoke', startedBundles: [], bundles: [], overlays: [], overlayPaths: [] };
     ctx = await boot('omds-real-role-smoke', configPath, [], (root) => { root.provide('profileContext', profileContext); }, pathToFileURL(anchor).href);
     log('booted');
 
@@ -79,7 +80,7 @@ fs.writeFileSync(CONFIG_PATH, JSON.stringify({ roles: { 'councillor-alpha': { en
         text: assembly.sections.map((section) => String(section.text)).join('\n'),
         // 0.2.2 detaches tool declarations from the assembly waterfall; the
         // admitted set is carried on the assembly context instead.
-        tools: context.toolSet ? [...context.toolSet.view(context.scope).keys()] : assembly.tools ? assembly.tools.map((tool) => tool.name) : (context.agent?.ctx?.tools?.schemas?.(context.scope) ?? []).map((tool) => tool.name),
+        tools: visibleToolNames(context),
       });
       return next();
     });
@@ -103,7 +104,7 @@ fs.writeFileSync(CONFIG_PATH, JSON.stringify({ roles: { 'councillor-alpha': { en
         const parent = (await c.agents.create({ sessionId: 'real-role-root-' + randomUUID(), meta: { cwd: process.cwd() } })).agent;
       // 0.2.2 fixes the model selection before prompt assembly; give the
       // fixture a route so the child inherits one through the parent header.
-      parent.options = { ...parent.options, provider: 'fixture', model: 'fixture-model' };
+      assignAgentOptions(parent, { provider: 'fixture', model: 'fixture-model' });
         const tool = c.tools.get('subagent_councillor_alpha', scope.scopeOf(parent.ctx));
         assert.ok(tool, 'the production role row registered its tool');
         const result = await tool.execute({ description: 'real role row probe', prompt: 'smoke' }, { agent: parent, signal: new AbortController().signal });

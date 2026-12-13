@@ -17,7 +17,7 @@ const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
-const { hostShapes } = require('./host-shape.cjs');
+const { hostShapes, visibleToolNames, assignAgentOptions } = require('./host-shape.cjs');
 
 const anchor = process.env.DSH_HOST_ANCHOR;
 if (!anchor || !path.isAbsolute(anchor)) throw new Error('Set DSH_HOST_ANCHOR to an absolute installed DSH host JS entry');
@@ -58,7 +58,7 @@ const log = (...args) => console.log('[role-smoke]', ...args);
     // needs one even though this smoke mounts no bundle.
     fs.writeFileSync(path.join(temporary, 'package.json'), JSON.stringify({ name: 'omds-role-smoke', private: true }));
     const smokeHome = path.join(temporary, 'home'); fs.mkdirSync(smokeHome);
-    const profileContext = { home: smokeHome, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-role-smoke', startedBundles: [], bundles: [], overlays: [] };
+    const profileContext = { home: smokeHome, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-role-smoke', startedBundles: [], bundles: [], overlays: [], overlayPaths: [] };
     ctx = await boot('omds-role-smoke', configPath, [], (root) => { root.provide('profileContext', profileContext); }, pathToFileURL(anchor).href);
     log('booted');
 
@@ -81,7 +81,7 @@ const log = (...args) => console.log('[role-smoke]', ...args);
         text: assembly.sections.map((section) => String(section.text)).join('\n'),
         // 0.2.2 detaches tool declarations from the assembly waterfall; the
         // admitted set is carried on the assembly context instead.
-        tools: context.toolSet ? [...context.toolSet.view(context.scope).keys()] : assembly.tools ? assembly.tools.map((tool) => tool.name) : (context.agent?.ctx?.tools?.schemas?.(context.scope) ?? []).map((tool) => tool.name),
+        tools: visibleToolNames(context),
       });
       return next();
     });
@@ -99,7 +99,7 @@ const log = (...args) => console.log('[role-smoke]', ...args);
       const parent = (await c.agents.create({ sessionId: 'role-smoke-root-' + randomUUID(), meta: { cwd: process.cwd() } })).agent;
       // 0.2.2 fixes the model selection before prompt assembly; give the
       // fixture a route so the child inherits one through the parent header.
-      parent.options = { ...parent.options, provider: 'fixture', model: 'fixture-model' };
+      assignAgentOptions(parent, { provider: 'fixture', model: 'fixture-model' });
       await c.systemPrompt.assemble({ agent: parent, scope: parent });
       const receipt = await (typeof c.subagents.startActivation === 'function'
         ? c.subagents.startActivation(activationSpec({ provider: 'spawn', label: 'oracle · smoke', request: { prompt: [{ type: 'text', text: 'smoke' }], parent, maxDepth: 1 }, signal: new AbortController().signal, delivery: 'parent' }))

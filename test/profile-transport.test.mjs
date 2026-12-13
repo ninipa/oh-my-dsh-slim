@@ -8,9 +8,13 @@ import { registerProfileTransport } from '../npm-package/lib/profile-transport.j
 function owner(connection = {}) {
   const disposers = [];
   const routes = [];
-  const child = { connection,
+  const webServer = { register(route) { routes.push(route); return () => routes.splice(routes.indexOf(route), 1); } };
+  const child = { connection, webServer,
     effect(callback) { const dispose = callback(); if (typeof dispose === 'function') disposers.push(dispose); return dispose; },
-    webServer: { register(route) { routes.push(route); return () => routes.splice(routes.indexOf(route), 1); } },
+    // 0.3.0 resolves the WebServer through the service key (`owner.get('webServer')`)
+    // instead of the `owner.webServer` property 0.2.x read, so the fixture offers
+    // both shapes and the extracted register() decides which one is real.
+    get(name) { return name === 'webServer' ? webServer : undefined; },
   };
   return { child, routes, dispose() { for (const cleanup of disposers.reverse()) cleanup(); } };
 }
@@ -64,6 +68,10 @@ test('actual host register fences before bridge, forwards native handler and pee
   const end = source.indexOf('\n\tregisterInterceptor(', begin);
   assert.ok(begin >= 0 && end > begin, 'real HostConnectionService.register source');
   const method = source.slice(begin, end).replace(/^\tregister\(/, 'function register(');
+  // 0.2.x reads the admission verdict inside the handler; 0.3.0 declares
+  // `auth: 'required'` on the route and lets the WebServer refuse first, so the
+  // per-request fence assertion follows whichever shape this host ships.
+  const fencesInHandler = /\badmission\b/.test(method);
   let bridged = 0;
   const peer = {};
   const signal = new AbortController().signal;
@@ -97,17 +105,22 @@ test('actual host register fences before bridge, forwards native handler and pee
   const fixture = owner(connection);
   await registerProfileTransport(fixture.child, callback, async () => ({ HostConnectionService: { prototype: { register } } }));
   assert.equal(fixture.routes.length, 1);
-  assert.equal(fixture.routes[0].kind, 'prefix');
-  assert.equal(fixture.routes[0].path, '/omds');
-  for (const rejection of [401, 403]) {
-    const res = { writeHead(status) { this.status = status; }, end(text) { this.text = text; } };
-    await fixture.routes[0].handler({ admission: { rejection } }, res);
-    assert.equal(res.status, rejection);
-    assert.equal(res.text, rejection === 401 ? 'unauthorized' : 'forbidden');
-    assert.equal(bridged, 0, 'denial happens before any parsing/backend bridge');
+  const route = fixture.routes[0];
+  assert.equal(route.kind, 'prefix');
+  assert.equal(route.path, '/omds');
+  if (fencesInHandler) {
+    for (const rejection of [401, 403]) {
+      const res = { writeHead(status) { this.status = status; }, end(text) { this.text = text; } };
+      await route.handler({ admission: { rejection } }, res);
+      assert.equal(res.status, rejection);
+      assert.equal(res.text, rejection === 401 ? 'unauthorized' : 'forbidden');
+      assert.equal(bridged, 0, 'denial happens before any parsing/backend bridge');
+    }
+  } else {
+    assert.equal(route.auth, 'required', 'the route declares the admission fence to the WebServer');
   }
   const response = {};
-  await fixture.routes[0].handler({ admission: { peer } }, response);
+  await route.handler({ admission: { peer } }, response, peer);
   assert.deepEqual(response.result, { ok: true, value: ['profile'] });
   assert.equal(bridged, 1);
   fixture.dispose();

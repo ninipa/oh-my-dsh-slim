@@ -1,6 +1,6 @@
 # oh-my-dsh-slim
 
-**oh-my-dsh-slim · 0.8.10 · DSH 0.2 compatibility line**
+**oh-my-dsh-slim · 0.8.11 · DSH 0.2–0.3 compatibility line**
 
 A port of [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim)'s specialist
 subagent delegation for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH):
@@ -8,12 +8,11 @@ an orchestrator plus five enabled specialist roles, delivered as a **declarative
 preset**. It mounts from the plugin bundle; it is not a standalone application or a preset
 directory to copy.
 
-> **Host range: `>=0.2.0-rc.2 <0.3.0-0`; tested hosts: DSH 0.2.0-rc.2, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, 0.2.2-rc.1 and 0.2.2-rc.4 (full zero-model matrix). DSH 0.2.2-rc.3 was additionally exercised on the official desktop with three live delegations.** The gate is
-> a per-core allowlist: 0.2.0, 0.2.1 and 0.2.2 prereleases, stable releases and later patches are admitted;
-> prereleases of a higher patch or minor core (for example `0.2.3-rc.1`) are refused until a release
-> admits them. Upgrade policy: retain compatibility within the 0.2 line while the required APIs
+> **Host range: `>=0.2.0-rc.2 <0.4.0-0`; tested hosts: DSH 0.2.0-rc.2, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.4, 0.2.2-rc.5 and 0.3.0-rc.1 (full zero-model matrix on the 0.2.2 and 0.3 lines). DSH 0.2.2-rc.3 was additionally exercised on the official desktop with three live delegations.** The gate is
+> a per-core allowlist: 0.2.0, 0.2.1, 0.2.2 and 0.3.0 prereleases, stable releases and later patches are admitted;
+> prereleases of an unlisted core (for example `0.3.1-rc.1` or `0.2.3-rc.1`) are refused until a release
+> admits them. Upgrade policy: retain compatibility across the 0.2 and 0.3 lines while the required APIs
 > remain available; verify new host releases before claiming support.
-> The 0.3 line requires a separate review.
 > **DSH ≤0.1.5: stay on `oh-my-dsh-slim@0.5.3`.** Hosts between that line and rc.2 must upgrade DSH.
 > 0.6.1 passed 101 automated tests, six base-composition installed-host smoke sentinels, and the five
 > web-composition transport sentinels; the web smoke was independently reproduced on a plain npm/CLI
@@ -23,6 +22,17 @@ directory to copy.
 
 Persona text is adapted from oh-my-opencode-slim (MIT © 2025 alvinunreal), with attribution
 retained. See [LICENSE](./LICENSE). 中文版见 [README.zh.md](./README.zh.md).
+
+> **0.8.11 (2026-12-13): the 0.3 line, plus a bundled verification-planning skill.** DSH 0.3.0-rc.1
+> is the first release of a new minor line, so the gate refused it until this release named it:
+> `engines.dsh` and all eight peers now admit `>=0.2.0-rc.2 <0.4.0-0`. The required APIs survived,
+> but three host-side moves did not: `ToolRuntime` reads names through `names(scope).restrictable`
+> instead of `view(scope).restrictableNames`; the delegation description no longer carries the
+> child-model-selection sentence; and the skill catalog is published from the preset composition
+> scope instead of being gated on `tools.get('skill', agent)`. Role composition follows the host
+> shape, states the route omission rule itself, and drops catalog messages for role children whose
+> surface cannot offer `skill`. Verified against 0.3.0-rc.1 and 0.2.2-rc.5: T0, 207 tests and all
+> eight smokes on both lines.
 
 > **0.8.10 (2026-11-18): DSH 0.2.2-rc.2–rc.4 compatibility.** From 0.2.2-rc.2 the host names
 > children (`agent-1`) where earlier lines returned a session id, flattens the activation spec, and
@@ -129,6 +139,17 @@ the orchestrator must not redo a running lane's work or claim completion from an
 A report is not a settlement. The runtime settlement notice allows integration; `subagent_result`
 reads a finished child's final message without waking it or consuming another model turn.
 
+## Verification planning skill
+
+The main agent can load `verification-planning` through DSH's native `skill` tool before a
+complex change. For example, ask “Use verification-planning to plan how we'll verify that a
+model change takes effect on the next delegation in this session.” The skill guides the agent
+to choose an observable result, a focused check, and a verification owner before implementation.
+
+The Markdown ships with the bundled preset and its named delegation profiles. It is available
+to their main agents and scoped to those presets. The guide and the `simplify` and `step-back`
+persona refinements draw on [oh-my-opencode-slim v3.0.8](https://github.com/alvinunreal/oh-my-opencode-slim/tree/v3.0.8/src/skills).
+
 ## Council
 
 Three read-only seats plus one tool-less synthesizer: the same question goes to
@@ -173,7 +194,7 @@ are enabled, and a single enabled seat is an ordinary read-only delegation.
 The desktop App exclusively manages its `desktop` profile. Install/update/remove through its plugin manager, **not** `dsh plugin --profile desktop`. Enter this pinned package spec:
 
 ```text
-oh-my-dsh-slim@0.8.10
+oh-my-dsh-slim@0.8.11
 ```
 
 Install by exact version from the release notes rather than a moving tag, and never substitute a
@@ -183,7 +204,7 @@ source and release tags: [ninipa/oh-my-dsh-slim](https://github.com/ninipa/oh-my
 The CLI commands below apply only to non-desktop-managed profiles:
 
 ```bash
-dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.10
+dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.11
 ```
 
 For a local checkout instead, install the repository root — its export map serves the same modules

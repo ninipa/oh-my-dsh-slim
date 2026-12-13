@@ -19,7 +19,7 @@ const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
-const { hostShapes } = require('./host-shape.cjs');
+const { hostShapes, visibleToolNames, assignAgentOptions } = require('./host-shape.cjs');
 
 const anchor = process.env.DSH_HOST_ANCHOR;
 if (!anchor || !path.isAbsolute(anchor)) throw new Error('Set DSH_HOST_ANCHOR to an absolute installed DSH host JS entry');
@@ -66,7 +66,7 @@ const SYNTH_TOOL = 'subagent_council';
     fs.writeFileSync(configPath, yaml.dump(rows));
     fs.writeFileSync(path.join(temporary, 'package.json'), JSON.stringify({ name: 'omds-council-smoke', private: true }));
     const smokeHome = path.join(temporary, 'home'); fs.mkdirSync(smokeHome);
-    const profileContext = { home: smokeHome, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-council-smoke', startedBundles: [], bundles: [], overlays: [] };
+    const profileContext = { home: smokeHome, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-council-smoke', startedBundles: [], bundles: [], overlays: [], overlayPaths: [] };
     ctx = await boot('omds-council-smoke', configPath, [], (root) => { root.provide('profileContext', profileContext); }, pathToFileURL(anchor).href);
     log('booted');
 
@@ -92,7 +92,7 @@ const SYNTH_TOOL = 'subagent_council';
         text: assembly.sections.map((section) => String(section.text)).join('\n'),
         // 0.2.2 detaches tool declarations from the assembly waterfall; the
         // admitted set is carried on the assembly context instead.
-        tools: context.toolSet ? [...context.toolSet.view(context.scope).keys()] : assembly.tools ? assembly.tools.map((tool) => tool.name) : (context.agent?.ctx?.tools?.schemas?.(context.scope) ?? []).map((tool) => tool.name),
+        tools: visibleToolNames(context),
       });
       return next();
     });
@@ -123,7 +123,7 @@ const SYNTH_TOOL = 'subagent_council';
         const parent = (await c.agents.create({ sessionId: 'council-smoke-root-' + randomUUID(), meta: { cwd: process.cwd() } })).agent;
       // 0.2.2 fixes the model selection before prompt assembly; give the
       // fixture a route so the child inherits one through the parent header.
-      parent.options = { ...parent.options, provider: 'fixture', model: 'fixture-model' };
+      assignAgentOptions(parent, { provider: 'fixture', model: 'fixture-model' });
         await c.systemPrompt.assemble({ agent: parent, scope: parent });
         const parentAssembly = () => assemblies.filter((entry) => entry.id === parent.id).at(-1);
 

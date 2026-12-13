@@ -79,7 +79,16 @@ export function patchRoleTool(tool, options) {
     const at = tool.description?.indexOf(marker) ?? -1;
     if (at >= 0 && (routeStart < 0 || at < routeStart)) routeStart = at;
   }
-  const routeNote = parameters.provider && parameters.model && routeStart >= 0 ? tool.description.slice(routeStart) : '';
+  // 0.3.0 dropped the route sentence from the tool description: the contract now
+  // lives in the `provider` / `model` / `reasoning_effort` parameter descriptions
+  // ("Set it with `model` only when the task requires a specific model"). The
+  // fields are still real, so the role wrapper states the omission rule itself
+  // instead of leaving the model with no guidance at the top level.
+  const routeNote = parameters.provider && parameters.model
+    ? routeStart >= 0
+      ? tool.description.slice(routeStart)
+      : ' Omit `provider`, `model`, and `reasoning_effort` to use this role\'s configured route; set them only when the user asked for a different model.'
+    : '';
   const patched = { ...tool, parameters, description: roleDescription(shaped) + routeNote };
   const { foregroundMcpNote } = lifecycle(shaped);
   if (foregroundMcpNote && tool.output?.render) {

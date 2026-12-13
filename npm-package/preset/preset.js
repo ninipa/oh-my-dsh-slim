@@ -1,7 +1,7 @@
-// oh-my-dsh-slim — declarative agent preset targeting DSH 0.2.0-rc.2.
+// oh-my-dsh-slim — declarative agent preset targeting DSH 0.2.0-rc.2 through 0.3.x.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { hostBaseUrl } from './bridge.js';
 import { assertNativePresetRegistry } from '../lib/host-version.js';
 //
@@ -121,6 +121,7 @@ export const ROLE_PERSONAS = {
 - Explain reasoning briefly
 - Acknowledge uncertainty when present
 - Prefer simpler designs unless complexity clearly earns its keep
+- When recommending a simplification, identify the behavior it must preserve, including relevant outputs, errors, side effects, and ordering. Suggest the smallest check that would catch a regression.
 
 **Constraints**:
 - READ-ONLY: You advise, you don't implement
@@ -474,6 +475,7 @@ Delegation tools: subagent_oracle, subagent_designer, subagent_fixer, subagent_e
 1. Understand: parse the request into explicit requirements and implicit needs.
 
 2. Path selection: evaluate approach by quality, speed, and cost; choose the path that optimizes all four.
+   If repeated fixes keep adding exceptions, compatibility shims, or parallel paths, revisit the original goal and compare the current design with a simpler approach before continuing. Ask the user to choose if the alternative changes a material requirement or constraint. Explain routine trade-offs briefly and continue.
 
 3. Delegation check: review available agents and lane rules. Before beginning non-trivial work, identify which parts can proceed independently. Routing threshold: handle directly only for one isolated, clear, low-risk action where delegation would cost more than execution. Never handle UI/design work directly — route it to subagent_designer. For multi-step implementation, broad discovery (e.g. scanning project structure), external research, or complex debugging, delegate to the suitable specialist. If two or more parts can proceed independently, dispatch them in parallel before starting dependent work. Do not delegate merely because an agent exists. Do not keep substantive work entirely in the orchestrator merely because each individual step seems easy. Dispatch efficiency: reference paths/lines, don't paste files (src/app.ts:42, not full contents); brief the user on the delegation goal before each call; record task IDs, state, and advisory ownership/dependency labels.
 
@@ -590,6 +592,16 @@ export const plugins = [
   { id: 'council-mode', name: here('council-mode.js') },
   { id: 'tool-ask-user', name: '@deepseek-ai/dsh-tool-ask-user' },
   { id: 'tool-todo', name: '@deepseek-ai/dsh-tool-todo', config: { allowParallelInProgress: true } },
+  {
+    id: 'skill-filesystem',
+    name: '@deepseek-ai/dsh-skill-filesystem',
+    config: {
+      includeDefaultRoots: false,
+      bundledSkillDir: fileURLToPath(new URL('./skills/', import.meta.url)),
+      watch: false,
+    },
+  },
+  { id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' },
   // The agent plane owns this row in web mode (dsh-web-app disables the host
   // row), so this config IS the effective value. 0.5.x carried `fetch: false`
   // there too, but the host plane's own fetch:true row won and the value was
@@ -742,8 +754,14 @@ function withHostPlanSection(rows, section) {
  * export unmounting all six roles.
  */
 export function resolvedDefinition(ctx) {
+  // The base host's global tool already reads skills through the calling
+  // agent's scope. A second tool would add competing pre-step handlers.
+  // Inspect the composed loader entries because tools may still be starting.
+  const hasHostSkillTool = Array.from(ctx.loader?.entries?.() ?? [])
+    .some(entry => entry.options.id === 'tool-skill' && !entry.disabled);
+  const effectivePlugins = hasHostSkillTool ? plugins.filter(row => row.id !== 'tool-skill') : plugins;
   const base = ctx.loader?.config?.bareModuleBaseUrl ?? hostBaseUrl() ?? ctx.loader?.ctx?.baseUrl;
-  if (!base) return definition;
+  if (!base) return hasHostSkillTool ? { ...definition, plugins: effectivePlugins } : definition;
   const requireHost = createRequire(base);
   const host = hostBasePatch(base);
   const section = host?.section;
@@ -783,7 +801,7 @@ export function resolvedDefinition(ctx) {
     }
     return out;
   };
-  return { ...definition, plugins: withHostPlanSection(resolveRows(plugins), section) };
+  return { ...definition, plugins: withHostPlanSection(resolveRows(effectivePlugins), section) };
 }
 
 /**

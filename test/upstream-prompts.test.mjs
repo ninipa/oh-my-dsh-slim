@@ -9,6 +9,7 @@ import { roleDescription } from '../npm-package/preset/role-wording.js';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Read the byte-verified immutable upstream source, never the fork's current copy.
 const upstreamYaml = readUpstream('agent.cordis.yml');
@@ -26,13 +27,13 @@ test('preset metadata exactly matches the upstream preset declaration', () => {
   for (const field of ['name', 'description', 'order']) assert.equal(definition[field], metadata[field]);
 });
 
-test('native model-facing tool composition matches upstream without optional new tools', () => {
-  const isNative = entry => entry.name.startsWith('@deepseek-ai/');
-  // Persona is asserted separately (only its platform-shell suffix is added).
-  // tool-web and tool-subagent-control are asserted separately too: their
-  // configs deliberately differ from the upstream text, see below.
+const skillRowIds = new Set(['skill-filesystem', 'tool-skill']);
+
+test('native model-facing tool composition preserves the historical baseline plus documented changes', () => {
+  const isBaselineNative = entry => entry.name.startsWith('@deepseek-ai/') && !skillRowIds.has(entry.id);
+  // Compare these configs independently because the preset deliberately changes them.
   const separatelyAsserted = new Set(['persona', 'tool-web', 'tool-subagent-control']);
-  const normalized = rows => flatten(rows).filter(isNative).map(entry => ({
+  const normalized = rows => flatten(rows).filter(isBaselineNative).map(entry => ({
     id: entry.id, name: entry.name,
     ...(entry.disabled === undefined ? {} : { disabled: entry.disabled }),
     ...(separatelyAsserted.has(entry.id) || entry.config === undefined ? {} : { config: entry.config }),
@@ -49,7 +50,7 @@ test('native model-facing tool composition matches upstream without optional new
   // host base's own control row to interrupt:false, while this preset's
   // persona and early-close ledger contract around interrupt_agent.
   assert.deepEqual(row('tool-subagent-control').config, { interrupt: true });
-  for (const id of ['skill-filesystem', 'tool-skill', 'command-goal', 'present', 'tool-plugin-manager', 'tool-subagent-fork']) {
+  for (const id of ['command-goal', 'present', 'tool-plugin-manager', 'tool-subagent-fork']) {
     assert.equal(row(id), undefined, 'not an upstream tool: ' + id);
   }
   assert.deepEqual(row('tool-bash').disabled, original('tool-bash').disabled);
@@ -59,13 +60,29 @@ test('native model-facing tool composition matches upstream without optional new
   assert.deepEqual(row('delegation').isolate, { workflowEngine: true });
 });
 
-test('main persona follows the 0.2.1 prompt contract, not the 0.5.3 cwd opener', () => {
+test('the standing preset composes native discovery and the skill tool for its bundled Markdown', () => {
+  const selected = plugins.filter(entry => skillRowIds.has(entry.id));
+  assert.deepEqual(selected, [
+    {
+      id: 'skill-filesystem',
+      name: '@deepseek-ai/dsh-skill-filesystem',
+      config: {
+        includeDefaultRoots: false,
+        bundledSkillDir: fileURLToPath(new URL('../npm-package/preset/skills/', import.meta.url)),
+        watch: false,
+      },
+    },
+    { id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' },
+  ]);
+});
+
+test('main persona preserves the host prompt contract and includes the step-back rule', () => {
   // Deliberate override (0.7.0): 0.2.1 removed the `run_in_background`
   // parameter, so the shared prompt describes the behavior instead of naming an
   // argument the tool no longer exposes. 0.2.1 also interpolates prompt text
   // strictly and registers only `provider` and `model`, so the 0.5.3 opener's
   // `{{cwd}}` would abort every turn there; the host now delivers the working
-  // directory as required context instead. Everything else stays byte-identical.
+  // directory as required context instead.
   const upstream = original('persona').config.prefix;
   const upstreamOpener =
     'You are a coding agent powered by the {{model}} model. Your working directory is {{cwd}}.';
@@ -74,10 +91,14 @@ test('main persona follows the 0.2.1 prompt contract, not the 0.5.3 cwd opener',
     'Pass run_in_background: false only when the user explicitly asked to wait in place (e.g. "directly wait for it") and you have exactly this one item — a foreground run LOCKS this conversation until the child returns and makes the child one-shot (no send_message follow-up, no carried context).';
   const withoutParameter =
     'Wait in place only when the user explicitly asked to wait (e.g. "directly wait for it") and you have exactly this one item; when the tool offers a foreground/one-shot choice, that run LOCKS this conversation until the child returns and makes the child one-shot (no send_message follow-up, no carried context).';
+  const pathSelection = '2. Path selection: evaluate approach by quality, speed, and cost; choose the path that optimizes all four.';
+  const stepBack = '   If repeated fixes keep adding exceptions, compatibility shims, or parallel paths, revisit the original goal and compare the current design with a simpler approach before continuing. Ask the user to choose if the alternative changes a material requirement or constraint. Explain routine trade-offs briefly and continue.';
   assert.ok(upstream.startsWith(upstreamOpener), 'upstream opener moved; update the documented override');
   assert.ok(upstream.includes(withParameter), 'upstream sentence moved; update the documented override');
+  assert.ok(upstream.includes(pathSelection), 'upstream path-selection step moved');
   assert.equal(row('persona').config.prefix,
-    upstream.replace(upstreamOpener, hostOpener).replace(withParameter, withoutParameter));
+    upstream.replace(upstreamOpener, hostOpener).replace(withParameter, withoutParameter)
+      .replace(pathSelection, pathSelection + '\n' + stepBack));
   assert.equal(row('persona').config.suffix,
     'On Windows, references to bash/Bash above mean the native pwsh tool; elsewhere they mean bash.');
 });
@@ -104,16 +125,22 @@ test('every prompt variable in the preset is one the 0.2.1 renderer registers', 
   }
 });
 
-// The six upstream roles stay byte-identical to 0.5.3. Council roles are a
-// 0.8.0 addition with no upstream row; they get dedicated assertions below.
+// Preserve the historical role wording with the declared Oracle addition.
 for (const roleId of UPSTREAM_ROLE_IDS) {
-  test(roleId + ' persona and role description exactly match upstream', () => {
+  test(roleId + ' persona and role description match the declared wording', () => {
     const id = 'tool-subagent-' + roleId;
     const body = row(id).config.definition.persona;
-    assert.equal(body, original(id).config.persona);
+    let expected = original(id).config.persona;
+    if (roleId === 'oracle') {
+      const anchor = '- Prefer simpler designs unless complexity clearly earns its keep';
+      const simplify = '- When recommending a simplification, identify the behavior it must preserve, including relevant outputs, errors, side effects, and ordering. Suggest the smallest check that would catch a regression.';
+      assert.ok(expected.includes(anchor), 'upstream Oracle simplification guidance moved');
+      expected = expected.replace(anchor, anchor + '\n' + simplify);
+    }
+    assert.equal(body, expected);
     assert.equal(ROLE_TABLE[roleId].description, original(id).config.description);
     assert.equal(composeRolePersona(roleId, body, 'user append'),
-      'Internal role id: oh-my-dsh-slim-role:' + roleId + '.\n\n' + original(id).config.persona + '\n\nuser append');
+      'Internal role id: oh-my-dsh-slim-role:' + roleId + '.\n\n' + expected + '\n\nuser append');
     assert.equal(row(id).config.provider, 'spawn');
     assert.equal(row(id).config.backgroundMode, 'continuable');
     assert.equal(row(id).config.maxDepth, 1);

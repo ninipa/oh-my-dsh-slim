@@ -7,6 +7,8 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
+const { seedHostSkill, verifySkillScope } = require('./skill-smoke.cjs');
+const { assignAgentOptions } = require('./host-shape.cjs');
 const anchor = process.env.DSH_HOST_ANCHOR;
 if (!anchor || !path.isAbsolute(anchor)) throw new Error('Set DSH_HOST_ANCHOR to an absolute installed DSH host JS entry');
 const requireHost = createRequire(anchor);
@@ -22,6 +24,8 @@ fs.symlinkSync(
   'dir',
 );
 process.env.DSH_HOME = temporary;
+process.env.DSH_AGENTS_HOME = path.join(temporary, 'agents-home');
+fs.mkdirSync(path.join(process.env.DSH_AGENTS_HOME, 'skills'), { recursive: true });
 delete process.env.DSH_PROFILE;
 delete process.env.OH_MY_DSH_SLIM_CONFIG;
 process.argv[1] = anchor;
@@ -38,7 +42,7 @@ const hostImport = name => import(pathToFileURL(requireHost.resolve(name)).href)
   for (const row of rows) if (disabled.has(row.id)) row.disabled = true;
   const configPath = path.join(temporary, 'smoke.yml');
   fs.writeFileSync(configPath, yaml.dump(rows));
-  const packageDir = path.resolve(__dirname, '../npm-package');
+  const packageDir = path.resolve(process.env.OMDS_SMOKE_PACKAGE_DIR || path.join(__dirname, '../npm-package'));
   const patches = [{ insert: [
    { id: 'oh-my-dsh-slim-profiles', name: pathToFileURL(path.join(packageDir, 'lib/profile-registry.js')).href },
    { id: 'agent-preset-registry', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'oh-my-dsh-slim' } },
@@ -51,7 +55,8 @@ const hostImport = name => import(pathToFileURL(requireHost.resolve(name)).href)
   fs.writeFileSync(path.join(fixtureBundle, 'cordis.patch.yml'), yaml.dump(patches));
   fs.writeFileSync(path.join(temporary, 'package.json'), JSON.stringify({ name: 'omds-native-smoke', private: true, dsh: { profile: { bundles: ['omds-smoke-bundle'] } } }));
   const smokeHome = path.join(temporary, 'home'); fs.mkdirSync(smokeHome);
-  const profileContext = { home: smokeHome, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-native-smoke', startedBundles: [], bundles: ['omds-smoke-bundle'], overlays: [] };
+  seedHostSkill(path.join(temporary, 'skills'));
+  const profileContext = { home: smokeHome, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-native-smoke', startedBundles: [], bundles: ['omds-smoke-bundle'], overlays: [], overlayPaths: [] };
   ctx = await boot('omds-native-smoke', configPath, patches, root => { root.provide('profileContext', profileContext); }, pathToFileURL(anchor).href);
   const versionModule = await import(pathToFileURL(path.join(packageDir, 'lib/host-version.js')).href);
    // Parameterized on purpose: the same smoke runs against every installed host
@@ -77,6 +82,8 @@ const hostImport = name => import(pathToFileURL(requireHost.resolve(name)).href)
   const first = await endpoints.create({ displayName: 'Named A', config: { roles: { oracle: { provider: 'smoke-p', model: 'profile-a', effort: 'none' } } } });
   const second = await endpoints.create({ displayName: 'Named B', config: {} });
   for (const id of [first.id, second.id]) { const named = await registry.resolve(id); if (named.broken) throw new Error(named.broken); }
+  await verifySkillScope({ ctx, hostImport, workDir: temporary, packageDir, namedId: second.id, base: true });
+  console.log('NATIVE_SKILL_SCOPE_PASS');
   // Issue #11 (default coupling): the shipped base pins no route and no fixed
   // effort; each role follows the session model and its effort.
   assert.equal(form.base.presets[form.base.preset].designer.provider, undefined);
@@ -123,7 +130,7 @@ const hostImport = name => import(pathToFileURL(requireHost.resolve(name)).href)
    // The smoke host has no LLM route; a real session resolves these from its
    // selected model before the first assembly, and the host's `{{model}}`
    // provider reads exactly this field.
-   promptAgent.options = { ...promptAgent.options, provider: 'smoke-provider', model: 'smoke-model' };
+   assignAgentOptions(promptAgent, { provider: 'smoke-provider', model: 'smoke-model' });
    await promptAgent.ctx.plugin({
      name: 'prompt-render-smoke',
      inject: ['systemPrompt'],
@@ -178,9 +185,14 @@ const hostImport = name => import(pathToFileURL(requireHost.resolve(name)).href)
    const roles = await import(pathToFileURL(path.join(packageDir, 'preset/roles.js')).href);
    const parentScope = scope.createScope(ctx, Symbol('filter-parent'));
    const serviceTools = parentScope.ctx.get('tools');
-   assert.equal(typeof serviceTools.view, 'function');
+   // 0.3.0 replaced `view(scope).restrictableNames` with `names(scope).restrictable`.
+   assert.ok(typeof serviceTools.names === 'function' || typeof serviceTools.view === 'function',
+     'installed runtime exposes a restrictable-name read');
    assert.equal(serviceTools.restrictableNames, undefined);
-   const known = serviceTools.view(scope.scopeOf(parentScope.ctx)).restrictableNames;
+   const parentScopeKey = scope.scopeOf(parentScope.ctx);
+   const known = typeof serviceTools.names === 'function'
+     ? serviceTools.names(parentScopeKey).restrictable
+     : serviceTools.view(parentScopeKey).restrictableNames;
    const valid = [...known].find(name => name !== 'run_code');
    assert.ok(valid, 'installed runtime has no restrictable tools');
    const missing = '__omds_missing_global_tool__';

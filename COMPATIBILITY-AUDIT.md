@@ -21,6 +21,38 @@ carrying into the preset's own runtime channel:
 Verified on both lines: T0 (including the 0.2.1 host-row audit), 106/106 tests, base and web smokes,
 and `test/role-composition-smoke.cjs` (label, first prompt, child-only restriction, parent isolation).
 
+## 0.8.11 addendum (2026-12-13): DSH 0.3.0-rc.1
+
+The 0.3 line kept every API this preset calls — `startActivation`, `subagent/catalog`,
+`systemPrompt.section`, `tools.restrict`, `agentPresets`, `sessionProjections`, the per-role MCP
+client — but moved three things that the preset reads, and rewrote the host base rows:
+
+- `ToolRuntime.view(scope).restrictableNames` became `names(scope).restrictable`, and
+  `schemas()`/`executable()` are gone. `role-composition.js` reads `names()` first and falls back to
+  `view()`, so a configured role filter is still normalized against the child's inherit set before
+  `restrict()` sees it. 0.3 also validates only `allow` (an unknown `deny` name is legal), which
+  weakens nothing for this preset: filters are normalized first.
+- The delegation description no longer names `provider`/`model`/`reasoning_effort`; that guidance
+  now lives in the parameter descriptions. `role-wording.js` still preserves the host sentence when
+  a known marker exists, and otherwise appends its own omission rule. Without that the role tools
+  would ship a description with no route guidance on 0.3.
+- `dsh-tool-skill` publishes its catalog from the preset composition scope instead of gating on
+  `tools.get('skill', agent)`. A read-only seat therefore received a system reminder telling it to
+  call a tool its own filter removed. `role-composition.js` registers a `prepend` `agent/pre-step`
+  hook on exactly those children and drops `skill-catalog` messages, restoring the 0.2.2 outcome.
+- Host base rows: `tool-executor-native/ptc` → `tool-registry-native/ptc`, `tool-working-directory`
+  → `working-directory-context`, `tool-fs` loses `applyPatch`, and `tool-subagent-list-agents`
+  disappears entirely. The row audit stays green (the `list_agents` row is silently omitted by the
+  0.8.7 `HOST_DECIDED_ROWS` path; the `tool-fs` divergence simply no longer exists on this line),
+  and `agent-preset-registry` arrives disabled in the base, which the audit reports as host
+  default-off.
+- Activation results still carry an agent name (`{ kind: 'activation', name }`), so the 0.8.10
+  `subagent/catalog` resolution is unchanged.
+
+Verified against 0.3.0-rc.1 and 0.2.2-rc.5: T0 with the host-row audit, 207/207 tests, and all
+eight smokes on both lines. Not covered: a live MCP server run on 0.3 (the repository has no live
+MCP smoke, as before) and the desktop GUI check on a 0.3 desktop build.
+
 Baseline: ninipa/oh-my-dsh-slim `1a29e706710b0a967021fa963ba607b0e683029e` (0.5.3).
 Target: installed DSH 0.2.0-rc.2 only.
 
@@ -104,11 +136,15 @@ Guards added, because neither the port review nor the then-current tests compare
   read; `view()` lists only agent-session-restrictable tools and stays empty here). Verified in both
   directions: `fetch:true` passes, `fetch:false` fails.
 
-Row inventory against DSH 0.2.0-rc.2 (24 rows the web app hands over): 15 shared ids — 14 identical
-to the host base and 1 listed divergence (`plan-mode`, inherited at mount time); 7 listed absences
-(`command-goal`, `skill-filesystem`, `tool-skill`, `tool-subagent`, `tool-subagent-fork`,
-`tool-workflow`, `workflow-ptc`); 2 host default-off (`tool-ralph`, `tool-plugin-manager`, both
-shipped disabled in the base itself).
+The `skill-filesystem` preset row provides the package's Markdown via the host's bundled
+directory option. It disables default discovery roots and watchers for that provider. The preset
+mounts `tool-skill` on web and desktop, where the host row is disabled, and reuses the active host
+entry on base-only profiles. Both cases read skills from the caller's scope.
+
+Against DSH 0.2.0-rc.2, the 24 rows the web app hands over include 17 shared ids (14 identical
+configs and 3 listed divergences, `plan-mode`, `skill-filesystem`, and `tool-subagent-control`), 5 listed absences
+(`command-goal`, `tool-subagent`, `tool-subagent-fork`, `tool-workflow`, `workflow-ptc`), and
+2 host default-off rows (`tool-ralph` and `tool-plugin-manager`).
 
 ## Verification boundaries (historical native.2 results)
 

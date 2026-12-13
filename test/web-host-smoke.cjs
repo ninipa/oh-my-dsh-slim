@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
+const { seedHostSkill, verifySkillScope } = require('./skill-smoke.cjs');
 const anchor = process.env.DSH_HOST_ANCHOR;
 if (!anchor || !path.isAbsolute(anchor)) throw Error('Set DSH_HOST_ANCHOR to an absolute installed host JS entry');
 // Real npm-global CLI installs put a symlink in bin/; exercise that shape by
@@ -29,6 +30,16 @@ const hostBase = pathToFileURL(anchor).href;
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'omds-web-host-'));
 process.env.DSH_HOME = path.join(temporary, 'home');
 fs.mkdirSync(process.env.DSH_HOME);
+// 0.3.0 resolves its typert contributor packages (`@deepseek-ai/dsh-file-reference`
+// and friends) from the profile's own config tree, which a real profile gets by
+// installing the host dependencies. A bare temp profile has no node_modules, so
+// link the installed host's scope in, as the other smokes do.
+fs.mkdirSync(path.join(temporary, 'node_modules'), { recursive: true });
+fs.symlinkSync(
+  path.join(path.dirname(requireHost.resolve('@deepseek-ai/dsh/package.json')), '..'),
+  path.join(temporary, 'node_modules', '@deepseek-ai'),
+  'dir',
+);
 delete process.env.DSH_PROFILE;
 delete process.env.OH_MY_DSH_SLIM_CONFIG;
 let ctx;
@@ -45,6 +56,19 @@ function request(route, { method = 'POST', body, headers = {} } = {}) {
   });
 }
 let sequence = 0;
+// 0.3.0 moved the login URL from `connection.authenticatedUrl()` to the
+// `webserver/entry-url` event, which the token-auth row answers with the URL
+// that carries the exchange token.
+function loginUrlFor(context, boundPort) {
+  const origin = `http://127.0.0.1:${boundPort}/`;
+  const connection = context.get('connection');
+  if (typeof connection?.authenticatedUrl === 'function') return connection.authenticatedUrl(origin);
+  const entries = [];
+  context.emit(context.webServer, 'webserver/entry-url', origin, entries);
+  const url = entries.find(entry => entry.open)?.url ?? entries[0]?.url;
+  assert.ok(url, 'the host advertises an authenticated login URL');
+  return url;
+}
 async function rpc(method, payload = {}) {
   const rpcId = 'smoke-' + ++sequence;
   const res = await request('/omds/' + method, { body: { type: 'client-request', rpcId, method, payload } }).catch(error => { error.message = method + ': ' + error.message + '; bound port ' + port + ', live port ' + ctx?.get('webServer')?.port; throw error; });
@@ -80,7 +104,8 @@ async function rpc(method, payload = {}) {
     // every bundle patch, so dsh-web-app's `disabled: true` entries never landed
     // and the composition kept the host's tool-web row alive — the plane split
     // the whole preset depends on was not actually exercised.
-    const packageDir = path.resolve(__dirname, '../npm-package');
+    const packageDir = path.resolve(process.env.OMDS_SMOKE_PACKAGE_DIR || path.join(__dirname, '../npm-package'));
+    const installedPackageDir = path.join(temporary, 'node_modules', 'oh-my-dsh-slim');
     const writeBundle = (name, patch) => {
       const dir = path.join(temporary, 'node_modules', name); fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0', dsh: { bundle: { patch: ['cordis.patch.yml'] } } }));
@@ -90,9 +115,9 @@ async function rpc(method, payload = {}) {
     const configPath = path.join(temporary, 'smoke.yml'); fs.writeFileSync(configPath, yaml.dump([], { schema }));
     writeBundle('omds-base-smoke-bundle', [{ insert: baseRows }]);
     writeBundle('omds-web-smoke-bundle', webPatches);
-    fs.cpSync(packageDir, path.join(temporary, 'node_modules', 'oh-my-dsh-slim'), { recursive: true, dereference: true });
+    fs.cpSync(packageDir, installedPackageDir, { recursive: true, dereference: true });
     fs.writeFileSync(path.join(temporary, 'package.json'), JSON.stringify({ name: 'omds-web-smoke', private: true, dsh: { profile: { bundles: BUNDLES } } }));
-    const profileContext = { home: process.env.DSH_HOME, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-web-smoke', startedBundles: [], bundles: BUNDLES, overlays: [] };
+    const profileContext = { home: process.env.DSH_HOME, dir: temporary, patchPath: path.join(temporary, 'cordis.patch.yml'), installAnchor: anchor, name: 'omds-web-smoke', startedBundles: [], bundles: BUNDLES, overlays: [], overlayPaths: [] };
     const start = async patches => {
       ctx = await boot('omds-web-smoke', configPath, patches, root => {
         root.provide('profileContext', profileContext);
@@ -131,17 +156,35 @@ async function rpc(method, payload = {}) {
         // supplies its injected services before apply(); mirror both so the
         // preset's raw row config is what the probe mounts.
         toolWeb.apply(new Proxy(probe.ctx, { get(target, key) {
-          return key === 'systemPrompt' || key === 'tools' ? target.get(key) : Reflect.get(target, key);
+          if (key === 'systemPrompt' || key === 'tools') return target.get(key);
+          // 0.3.0's tool-web registers per-Agent Web availability through
+          // `ctx.agents`; this probe mounts no live Session, so an empty roster
+          // keeps the registration-only check meaningful.
+          if (key === 'agents') return { list: () => [], get: () => undefined };
+          return Reflect.get(target, key);
         } }), toolWeb.Config(row.config ?? {}));
-        assert.ok(visible('web_search'), 'preset session exposes web_search');
-        assert.ok(visible('web_fetch'), 'preset session exposes web_fetch — the 0.6.0 tool-web fetch:false regression');
+        if (typeof probe.ctx.get('tools').include === 'function') {
+          // 0.3.0 registers each Web tool through an Agent-scoped inclusion and
+          // reveals it only after that Agent's route reports a usable Web
+          // backend. This probe has no Session or credentials, so assert the
+          // composition instead: the preset row survives the plugin's own schema
+          // with fetch enabled (the 0.6.0 regression shipped fetch:false).
+          assert.equal(toolWeb.Config(row.config ?? {}).fetch, true,
+            'preset row keeps web_fetch enabled — the 0.6.0 tool-web fetch:false regression');
+        } else {
+          assert.ok(visible('web_search'), 'preset session exposes web_search');
+          assert.ok(visible('web_fetch'), 'preset session exposes web_fetch — the 0.6.0 tool-web fetch:false regression');
+        }
       } finally { await probe.dispose(); }
       console.log('WEB_TOOL_CATALOG_PASS');
     }
     assert.equal((await request('/omds/profile-list', { body: {} })).status, 401);
     assert.equal((await request('/omds/profile-list', { body: {}, headers: { host: 'evil.invalid' } })).status, 403);
     assert.equal((await request('/omds/profile-list', { body: {}, headers: { origin: 'http://evil.invalid' } })).status, 403);
-    const authenticated = new URL(ctx.get('connection').authenticatedUrl(`http://127.0.0.1:${port}/`));
+    // 0.3.0 moved the login URL from `connection.authenticatedUrl()` to the
+    // `webserver/entry-url` event, which the token-auth row answers with the
+    // URL that carries the exchange token.
+    const authenticated = new URL(loginUrlFor(ctx, port));
     const exchange = await request(authenticated.pathname + authenticated.search, { method: 'GET' });
     assert.equal(exchange.status, 303); assert.ok(exchange.headers['set-cookie']?.length);
     cookie = exchange.headers['set-cookie'][0].split(';')[0];
@@ -168,6 +211,18 @@ async function rpc(method, payload = {}) {
     console.log('WEB_BUNDLED_SETTINGS_SAVE_PASS');
     const created = await rpc('profile-create', { displayName: 'HTTP Named A', config: { roles: { oracle: { provider: 'smoke-p', model: 'http-a', effort: 'none' } } } }); assert.equal(created.ok, true);
     const first = created.value;
+    const foreignId = 'smoke-unrelated';
+    const foreignSkillDir = path.join(temporary, 'unrelated-skills');
+    seedHostSkill(foreignSkillDir);
+    // The Web transport harness omits the host's separate standing presets.
+    // Give the unrelated preset its own native provider and tool as controls.
+    await ctx.get('agentPresets').register({ id: foreignId, name: 'Unrelated smoke preset', plugins: [
+      { id: 'skill-filesystem', name: pathToFileURL(requireHost.resolve('@deepseek-ai/dsh-skill-filesystem')).href,
+        config: { includeDefaultRoots: false, bundledSkillDir: foreignSkillDir, watch: false } },
+      { id: 'tool-skill', name: pathToFileURL(requireHost.resolve('@deepseek-ai/dsh-tool-skill')).href },
+    ] });
+    await verifySkillScope({ ctx, hostImport, workDir: temporary, packageDir: installedPackageDir, namedId: first.id, foreignId });
+    console.log('WEB_SKILL_SCOPE_PASS');
     const saved = await rpc('profile-save', { id: first.id, expectedRevision: first.revision, config: { roles: { oracle: { provider: 'smoke-p', model: 'http-saved' } } } }); assert.equal(saved.ok, true);
     const stale = await rpc('profile-save', { id: first.id, expectedRevision: first.revision, config: {} }); assert.equal(stale.ok, false); assert.equal(stale.error.code, 'PROFILE_CONFLICT');
     const defaulted = await rpc('profile-set-default', { profileId: first.id }); assert.equal(defaulted.ok, true, JSON.stringify(defaulted));
@@ -204,7 +259,7 @@ async function rpc(method, payload = {}) {
     const restart = readProfilePatches('omds-web-smoke', profileContext);
     await ctx.fiber.dispose(); ctx = undefined; cookie = undefined;
     await start(restart);
-    const restartUrl = new URL(ctx.get('connection').authenticatedUrl(`http://127.0.0.1:${port}/`));
+    const restartUrl = new URL(loginUrlFor(ctx, port));
     const nextExchange = await request(restartUrl.pathname + restartUrl.search, { method: 'GET' }); assert.equal(nextExchange.status, 303); cookie = nextExchange.headers['set-cookie'][0].split(';')[0];
     const persisted = await rpc('profile-list'); assert.equal(persisted.ok, true); assert.equal(persisted.value.defaultProfileId, first.id); assert.equal(persisted.value.profiles.find(p => p.id === first.id).revision, saved.value.revision);
     const bundledRestart = ctx.get('settings').describe().find(row => row.ns === 'oh-my-dsh-slim');
@@ -226,6 +281,10 @@ async function rpc(method, payload = {}) {
     // Verify the deletion root is the freshly-created temp-directory family.
     assert.equal(path.dirname(path.resolve(temporary)), path.resolve(os.tmpdir()));
     assert.ok(path.basename(temporary).startsWith('omds-web-host-'));
+    // Drop the one link this smoke created (the installed host scope), so the
+    // deletion below still walks physical copies only.
+    const hostScopeLink = path.join(temporary, 'node_modules', '@deepseek-ai');
+    if (fs.lstatSync(hostScopeLink, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(hostScopeLink);
     const rejectLinks = dir => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const child = path.join(dir, entry.name); const stat = fs.lstatSync(child);
       assert.equal(stat.isSymbolicLink(), false, 'Refusing cleanup through link: ' + child);
