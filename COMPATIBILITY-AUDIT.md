@@ -58,6 +58,19 @@ Target: installed DSH 0.2.0-rc.2 only.
 
 The first native migration was not behavior-preserving: it shortened personas, changed default model ids and changed configuration/request merge behavior. This correction restores the upstream product contract rather than silently improving it.
 
+## 0.8.12 addendum (2026-12-19): DSH 0.3 model catalog
+
+DSH 0.3 moved the model catalog Remote API from `remote.session.modelCatalog()` to
+`remote.models.catalog()`. The settings card's `loadModels()` only probed the old session method, so
+on 0.3 hosts every role model selector showed「模型目录不可用」even though the host's own model
+picker loaded models (the host's `dsh-client-ui-model-selection` calls `ctx.remote.models.catalog()`;
+`dsh-api-session-controller` no longer exposes `modelCatalog`). The card now probes the optional
+`remote.models` namespace through `ctx.get` (kept out of the hard `inject` list so 0.2 hosts that
+predate the namespace still load), falls back to `remote.session.modelCatalog()`, normalizes both
+`RemoteResult<ModelCatalog>` response shapes, and ignores a late result after unmount. Reported and
+fixed by Jason6809 in PR #16; verified on DSH 0.3.0-rc.1 and 0.3.0-rc.4 (T0, 207 tests, eight
+smokes on both lines).
+
 ## Required runtime adaptations
 
 - Replace removed directory-preset discovery with the host native registry and host-resolved plugin composition.

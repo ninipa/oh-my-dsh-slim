@@ -4,6 +4,19 @@ All notable changes to oh-my-dsh-slim. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions match npm
 package releases where applicable.
 
+## [0.8.12] — DSH 0.3 model catalog in the settings card
+
+- **Settings card model catalog on DSH 0.3.** DSH 0.3 moved the catalog Remote API from
+  `remote.session.modelCatalog()` to `remote.models.catalog()`. The card still probed only the old
+  method, so every role model selector showed「模型目录不可用」even though the host's own model
+  picker worked. The card now probes the optional `remote.models` namespace through `ctx.get`
+  (kept out of the hard `inject` list so 0.2 hosts are unaffected), falls back to
+  `remote.session.modelCatalog()`, normalizes both `RemoteResult<ModelCatalog>` response shapes,
+  and ignores a late result after unmount.
+- **Credit.** Reported and fixed by Jason6809 in PR #16.
+- **Verified** against 0.3.0-rc.4 and 0.3.0-rc.1: T0 (including the host-row audit), 207 tests,
+  and all eight smokes on both lines.
+
 ## [0.8.11] — On-demand verification planning; DSH 0.3.0-rc.1
 
 - **Bundled Markdown skill.** The main agent of the built-in preset or a named OMDS profile can

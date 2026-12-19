@@ -1,6 +1,6 @@
 # oh-my-dsh-slim
 
-**oh-my-dsh-slim · 0.8.11 · DSH 0.2–0.3 compatibility line**
+**oh-my-dsh-slim · 0.8.12 · DSH 0.2–0.3 compatibility line**
 
 A port of [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim)'s specialist
 subagent delegation for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH):
@@ -8,7 +8,7 @@ an orchestrator plus five enabled specialist roles, delivered as a **declarative
 preset**. It mounts from the plugin bundle; it is not a standalone application or a preset
 directory to copy.
 
-> **Host range: `>=0.2.0-rc.2 <0.4.0-0`; tested hosts: DSH 0.2.0-rc.2, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.4, 0.2.2-rc.5 and 0.3.0-rc.1 (full zero-model matrix on the 0.2.2 and 0.3 lines). DSH 0.2.2-rc.3 was additionally exercised on the official desktop with three live delegations.** The gate is
+> **Host range: `>=0.2.0-rc.2 <0.4.0-0`; tested hosts: DSH 0.2.0-rc.2, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.4, 0.2.2-rc.5, 0.3.0-rc.1 and 0.3.0-rc.4 (full zero-model matrix on the 0.2.2 and 0.3 lines). DSH 0.2.2-rc.3 was additionally exercised on the official desktop with three live delegations.** The gate is
 > a per-core allowlist: 0.2.0, 0.2.1, 0.2.2 and 0.3.0 prereleases, stable releases and later patches are admitted;
 > prereleases of an unlisted core (for example `0.3.1-rc.1` or `0.2.3-rc.1`) are refused until a release
 > admits them. Upgrade policy: retain compatibility across the 0.2 and 0.3 lines while the required APIs
@@ -22,6 +22,14 @@ directory to copy.
 
 Persona text is adapted from oh-my-opencode-slim (MIT © 2025 alvinunreal), with attribution
 retained. See [LICENSE](./LICENSE). 中文版见 [README.zh.md](./README.zh.md).
+
+> **0.8.12 (2026-12-19): the settings card's model catalog works on DSH 0.3 again.** DSH 0.3 moved
+> the catalog Remote API from `remote.session.modelCatalog()` to `remote.models.catalog()`. The
+> card still checked only the old method, so on 0.3 hosts every role model selector showed
+> “模型目录不可用” even though the host's own picker listed models. The card now probes the
+> optional `remote.models` namespace through `ctx.get` (not a hard injection, so 0.2 hosts are
+> unaffected), falls back to `remote.session.modelCatalog()`, and normalizes both response shapes.
+> Reported and fixed by Jason6809 in PR #16; verified on 0.3.0-rc.1 and 0.3.0-rc.4.
 
 > **0.8.11 (2026-12-13): the 0.3 line, plus a bundled verification-planning skill.** DSH 0.3.0-rc.1
 > is the first release of a new minor line, so the gate refused it until this release named it:
@@ -194,7 +202,7 @@ are enabled, and a single enabled seat is an ordinary read-only delegation.
 The desktop App exclusively manages its `desktop` profile. Install/update/remove through its plugin manager, **not** `dsh plugin --profile desktop`. Enter this pinned package spec:
 
 ```text
-oh-my-dsh-slim@0.8.11
+oh-my-dsh-slim@0.8.12
 ```
 
 Install by exact version from the release notes rather than a moving tag, and never substitute a
@@ -204,7 +212,7 @@ source and release tags: [ninipa/oh-my-dsh-slim](https://github.com/ninipa/oh-my
 The CLI commands below apply only to non-desktop-managed profiles:
 
 ```bash
-dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.11
+dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.12
 ```
 
 For a local checkout instead, install the repository root — its export map serves the same modules

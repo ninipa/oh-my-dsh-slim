@@ -43,7 +43,7 @@ window.__ModuleLoader__.load({
     // no build step or package metadata, so this is a literal; T0 and
     // client-card.test.mjs compare it with package.json so a release bump
     // cannot silently leave the header stale.
-    const VERSION = '0.8.11';
+    const VERSION = '0.8.12';
     const UPSTREAM_ROLE_IDS = ['oracle', 'designer', 'fixer', 'explorer', 'librarian', 'observer'];
     const COUNCILLOR_ROLE_IDS = ['councillor-alpha', 'councillor-beta', 'councillor-gamma'];
     // Council's synthesizer has no user-facing enable switch: it is active
@@ -60,6 +60,61 @@ window.__ModuleLoader__.load({
       council: 'roleCouncil',
     };
     const EFFORTS = ['none', 'off', 'low', 'medium', 'high', 'max'];
+
+    /**
+     * Resolve the Host's model-catalog operation across DSH generations.
+     *
+     * DSH 0.3 moved the catalog from `remote.session.modelCatalog()` to
+     * `remote.models.catalog()`. `remote.models` is an optional Cordis
+     * service: reading a missing nested name throws, and putting it in
+     * `inject` would park this card on older 0.2 hosts that predate the
+     * namespace. Probe the current face through `ctx.get` first, then use
+     * the still-injected 0.2 `remote.session` face as the fallback.
+     */
+    function modelCatalogRequest(remote, getService) {
+      try {
+        const models = typeof getService === 'function' ? getService('remote.models') : undefined;
+        if (typeof models?.catalog === 'function') return () => models.catalog();
+      } catch {
+        // Not provided by this host: Cordis throws on a missing service.
+      }
+      try {
+        const session = remote?.session;
+        if (typeof session?.modelCatalog === 'function') return () => session.modelCatalog();
+      } catch {
+        // Also tolerate a proxy that throws while the namespace is absent.
+      }
+      return undefined;
+    }
+
+    /** Reduce the remote result shared by both catalog generations to card state. */
+    function normalizeModelCatalog(response) {
+      if (response?.ok !== true || response.value === undefined) {
+        return { status: 'error', groups: [] };
+      }
+      const groups = (response.value.groups ?? []).map((group) => ({
+        id: group.id,
+        name: group.name,
+        models: group.models.map((model) => ({
+          id: model.id,
+          name: model.name,
+          // reasoning.efforts are the per-model supported effort levels;
+          // the effort dropdown and its mismatch check read them here.
+          ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+        })),
+      }));
+      return { status: 'ready', groups };
+    }
+
+    /** Load the catalog once, preferring DSH 0.3's API and degrading to an error notice. */
+    function loadModelCatalog(remote, getService) {
+      const request = modelCatalogRequest(remote, getService);
+      if (request === undefined) return Promise.resolve({ status: 'error', groups: [] });
+      return Promise.resolve()
+        .then(request)
+        .then(normalizeModelCatalog)
+        .catch(() => ({ status: 'error', groups: [] }));
+    }
 
     // Reasoning-effort selection is MODEL-scoped: the host model catalog
     // exposes each model's supported reasoning.efforts (adapter-authoritative
@@ -1224,7 +1279,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function SettingsCard({ scope, connection, remote, t }) {
+    function SettingsCard({ scope, connection, remote, getService, t }) {
       const [snap, setSnap] = React.useState(scope.getSnapshot());
       React.useEffect(() => scope.subscribe(() => setSnap(scope.getSnapshot())), [scope]);
       // draft === undefined → clean (mirror the snapshot / profile config);
@@ -1250,34 +1305,13 @@ window.__ModuleLoader__.load({
       const [toast, setToast] = React.useState(null);
       const [models, setModels] = React.useState({ status: 'loading', groups: [] });
       const loadModels = React.useCallback(() => {
-        // DSH 0.1.2: the model catalog moved behind the host remote face
-        // (ctx.remote.session.modelCatalog()); 0.1.1's connection.api.llm is
-        // gone. Degrade to the error notice when the face is unavailable so
-        // the card still renders with configured values intact.
-        if (remote?.session?.modelCatalog === undefined) {
-          setModels({ status: 'error', groups: [] });
-          return;
-        }
-        Promise.resolve(remote.session.modelCatalog()).then((response) => {
-          if (response?.ok !== true || response.value === undefined) {
-            setModels({ status: 'error', groups: [] });
-            return;
-          }
-          const groups = (response.value.groups ?? []).map((group) => ({
-            id: group.id,
-            name: group.name,
-            models: group.models.map((model) => ({
-              id: model.id,
-              name: model.name,
-              // reasoning.efforts are the per-model supported effort levels;
-              // the effort dropdown and its mismatch check read them here.
-              ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
-            })),
-          }));
-          setModels({ status: 'ready', groups });
-        }).catch(() => setModels({ status: 'error', groups: [] }));
-      }, [remote]);
-      React.useEffect(() => { loadModels(); }, [loadModels]);
+        let alive = true;
+        loadModelCatalog(remote, getService).then((next) => {
+          if (alive) setModels(next);
+        });
+        return () => { alive = false; };
+      }, [remote, getService]);
+      React.useEffect(() => loadModels(), [loadModels]);
 
       const writable = snap.writable === true;
       const effective = snap.value ?? EMPTY_EFFECTIVE;
@@ -1928,10 +1962,11 @@ window.__ModuleLoader__.load({
 
     // ----------------------------------------------------------------- apply
     const name = NS;
-    // `remote` / `remote.session` exist on DSH 0.2 — the host's own Subagent
-    // settings page injects the same pair and calls
-    // `ctx.remote.session.modelCatalog()` for its model picker. Inject them so
-    // the card's dropdown gets the full provider/model catalog.
+    // DSH 0.2 exposes the catalog under `remote.session`; DSH 0.3 moved it to
+    // `remote.models`. Keep `remote.session` injected for the 0.2 fallback
+    // (0.3 still provides that namespace). The new namespace stays optional and
+    // is read through `ctx.get` in modelCatalogRequest: injecting it would
+    // park the whole card on 0.2 hosts that predate `remote.models`.
     const inject = ['slots', 'locale', 'connection', 'remote', 'remote.session', 'configForms'];
 
     function apply(ctx) {
@@ -1942,6 +1977,7 @@ window.__ModuleLoader__.load({
       }
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'oh-my-dsh-slim: dictionaries');
       const t = ctx.locale.bind(NS);
+      const getService = (name) => ctx.get(name);
       // DSH 0.2 desktop renders plugin configuration as a settings page: the
       // settings shell draws the active `settings.section` entry (its own
       // General/Models pages and third-party cards such as dsh-better-sidebar
@@ -1955,7 +1991,7 @@ window.__ModuleLoader__.load({
         label: () => BUNDLED_PROFILE_NAME,
         locale: NS,
         inject: () => ({ t }),
-      }, () => React.createElement(SettingsCard, { t, scope, connection: ctx.connection, remote: ctx.remote })))), 'oh-my-dsh-slim: settings page');
+      }, () => React.createElement(SettingsCard, { t, scope, connection: ctx.connection, remote: ctx.remote, getService })))), 'oh-my-dsh-slim: settings page');
     }
 
     exports.name = name;
@@ -1973,6 +2009,7 @@ window.__ModuleLoader__.load({
     exports.roleModelPatch = roleModelPatch;
     exports.effortMismatch = effortMismatch;
     exports.effortGatesSave = effortGatesSave;
+    exports.loadModelCatalog = loadModelCatalog;
     exports.initialProfileRoster = initialProfileRoster;
     exports.normalizeProfileRoster = normalizeProfileRoster;
     exports.mergeProfileConfig = mergeProfileConfig;

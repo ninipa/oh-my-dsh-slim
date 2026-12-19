@@ -55,6 +55,10 @@ const rootVersion = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.me
 check(card.VERSION === rootVersion, `card header version matches package.json (${card.VERSION})`);
 check(Array.isArray(card.inject) && ['slots', 'locale', 'connection'].every((s) => card.inject.includes(s)),
   `inject declares slots/locale/connection: ${JSON.stringify(card.inject)}`);
+check(!card.inject.includes('remote.models'),
+  'remote.models is optional, not a hard inject dependency that would park the card on older 0.2 hosts');
+check(card.inject.includes('remote.session'),
+  'legacy remote.session stays injected for the 0.2 fallback');
 check(typeof card.apply === 'function', 'apply exported');
 check(Array.isArray(card.REQUIRED_PRIMITIVES) && card.REQUIRED_PRIMITIVES.includes('Button'), 'REQUIRED_PRIMITIVES exported');
 check(typeof card.missingPrimitives === 'function' && card.missingPrimitives(makePrimitives()).length === 0,
@@ -115,7 +119,7 @@ check(source.includes('|| effortGatesSave(role, models.groups)'),
 // ------------------------------------------------------- apply + slot wiring
 console.log('\n[apply: card registration]');
 function runApply(cardExports) {
-  const events = { localeRegisters: [], boundSpecs: [], slotInjects: [], registrations: [], warnings: [] };
+  const events = { localeRegisters: [], boundSpecs: [], slotInjects: [], registrations: [], serviceReads: [], warnings: [] };
   const originalWarn = console.warn;
   console.warn = (message) => events.warnings.push(String(message));
   try {
@@ -137,6 +141,7 @@ function runApply(cardExports) {
         bind: (ns) => (key) => `${ns}:${key}`,
       },
       connection: { api: {} },
+      get: (name) => { events.serviceReads.push(name); return undefined; },
       configForms: scoped.configForms,
       slots: scoped.slots,
     };
@@ -162,6 +167,11 @@ function runApply(cardExports) {
   const element = entry.componentFactory();
   check(typeof element.type === 'function' && element.props.scope && element.props.t && element.props.connection,
     'component factory yields the card with scope/t/connection props');
+  check(typeof element.props.getService === 'function',
+    'component factory hands the card an optional-service reader');
+  element.props.getService('remote.models');
+  check(events.serviceReads.includes('remote.models'),
+    'optional-service reader delegates to ctx.get without declaring a hard injection');
 }
 
 console.log('\n[apply: old-host degradation]');
@@ -172,6 +182,96 @@ console.log('\n[apply: old-host degradation]');
   const events = runApply(materialize({ primitives: makePrimitives({ drop: ['Button', 'Toast'] }) }).exports);
   check(events.warnings.some((w) => w.includes('settings card disabled')), 'missing primitives disables the card with a warning');
   check(events.localeRegisters.length === 0 && events.slotInjects.length === 0, 'degraded apply registers nothing');
+}
+
+// ----------------------------------------------------- model catalog APIs
+// DSH 0.3 moved the catalog from `remote.session.modelCatalog()` to
+// `remote.models.catalog()`. The new namespace is optional on the older 0.2
+// hosts this bundle still supports, so it must be probed rather than required.
+console.log('\n[model catalog remote generations]');
+{
+  const reasoning = { efforts: [{ id: 'off', name: 'Off' }, { id: 'high', name: 'High' }] };
+  const catalog = [{
+    id: 'deepseek-official', name: 'DeepSeek',
+    models: [{ id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', reasoning }],
+  }];
+  const ok = { ok: true, value: { groups: catalog } };
+  const ready = (state) => state.status === 'ready' && state.groups.length === 1
+    && state.groups[0].id === 'deepseek-official' && state.groups[0].name === 'DeepSeek'
+    && state.groups[0].models[0].id === 'deepseek-v4-flash'
+    && state.groups[0].models[0].name === 'DeepSeek V4 Flash'
+    && state.groups[0].models[0].reasoning === reasoning;
+  const unavailable = (state) => state.status === 'error' && Array.isArray(state.groups) && state.groups.length === 0;
+
+  let calls = [];
+  const modernRemote = {
+    session: { modelCatalog: () => { calls.push('session.modelCatalog'); return Promise.resolve({ ok: false }); } },
+  };
+  const modern = await card.loadModelCatalog(modernRemote, (name) => {
+    calls.push(`probe:${name}`);
+    return name === 'remote.models'
+      ? { catalog: () => { calls.push('models.catalog'); return Promise.resolve(ok); } }
+      : undefined;
+  });
+  check(ready(modern),
+    'DSH 0.3: remote.models.catalog() fills the card with groups, models and reasoning metadata');
+  check(calls.join(',') === 'probe:remote.models,models.catalog',
+    'DSH 0.3: the models namespace is preferred and the legacy call is not made');
+
+  calls = [];
+  const legacyRemote = {
+    session: { modelCatalog: () => { calls.push('session.modelCatalog'); return Promise.resolve(ok); } },
+  };
+  const legacy = await card.loadModelCatalog(legacyRemote, (name) => {
+    calls.push(`probe:${name}`);
+    if (name === 'remote.models') throw new Error('cannot get property "models" without inject');
+    return undefined;
+  });
+  check(ready(legacy),
+    'DSH 0.2: a throwing remote.models probe falls back to remote.session.modelCatalog()');
+  check(calls.join(',') === 'probe:remote.models,session.modelCatalog',
+    'DSH 0.2: the legacy session call supplies the catalog after the modern probe misses');
+
+  calls = [];
+  const missingCatalogMethod = await card.loadModelCatalog({
+    session: { modelCatalog: () => { calls.push('session.modelCatalog'); return Promise.resolve(ok); } },
+  }, (name) => name === 'remote.models' ? { catalog: 'not-a-function' } : undefined);
+  check(ready(missingCatalogMethod) && calls.join(',') === 'session.modelCatalog',
+    'a remote.models namespace without a callable catalog still falls back to the legacy method');
+
+  const throwingSession = Object.defineProperty({}, 'session', {
+    get() { throw new Error('nested service unavailable'); },
+  });
+  const modernOnly = await card.loadModelCatalog(throwingSession, (name) =>
+    name === 'remote.models' ? { catalog: () => Promise.resolve(ok) } : undefined);
+  check(ready(modernOnly),
+    'the 0.3 API works without touching the legacy session namespace, even when probing it would throw');
+
+  const legacyWithoutLookup = await card.loadModelCatalog({
+    session: { modelCatalog: () => Promise.resolve(ok) },
+  }, undefined);
+  check(ready(legacyWithoutLookup),
+    'an absent optional-service reader does not prevent the legacy catalog from loading');
+
+  const noApi = await card.loadModelCatalog({ session: {} }, () => undefined);
+  check(unavailable(noApi),
+    'a host exposing neither catalog API degrades to the error notice, not to an empty catalog');
+
+  const rejected = await card.loadModelCatalog({}, (name) =>
+    name === 'remote.models' ? { catalog: () => Promise.reject(new Error('offline')) } : undefined);
+  const syncThrown = await card.loadModelCatalog({}, (name) =>
+    name === 'remote.models' ? { catalog: () => { throw new Error('unmounted'); } } : undefined);
+  check(unavailable(rejected) && unavailable(syncThrown),
+    'a rejected or synchronously throwing catalog call degrades to the error notice');
+
+  let legacyAfterFailure = false;
+  const remoteFailure = await card.loadModelCatalog({
+    session: { modelCatalog: () => { legacyAfterFailure = true; return Promise.resolve(ok); } },
+  }, (name) => name === 'remote.models'
+    ? { catalog: () => Promise.resolve({ ok: false, error: { code: 'denied', message: 'no' } }) }
+    : undefined);
+  check(unavailable(remoteFailure) && !legacyAfterFailure,
+    'a Remote failure envelope from the preferred API stays an error and does not double-call the legacy API');
 }
 
 // ------------------------------------------------------------- planUserOps
@@ -1069,31 +1169,55 @@ console.log('\n[rc.2 contract + baseline preservation]');
         "      const [cardOpen, setCardOpen] = React.useState(false);",
       ].join('\n'),
       )
-      // 0.2 provides no nested `remote.session` service; the card probes it defensively.
+      // DSH 0.3 moved the catalog to `remote.models.catalog()` and probes the
+      // optional namespace through `ctx.get`; the behavioral checks above cover
+      // both generations. Normalize the two-generation loader and its reader
+      // prop back to the legacy 0.2 shape for the historical comparison.
+      .replaceAll(
+        '    function SettingsCard({ scope, connection, remote, getService, t }) {',
+        '    function SettingsCard({ scope, connection, remote, t }) {',
+      )
       .replaceAll(
       [
-        "        // Reading `remote.session` on a host that does not provide that nested",
-        "        // service throws inside cordis (the traceable proxy resolves nested",
-        "        // service names), so probe it defensively instead of with `?.`.",
-        "        let modelCatalog;",
-        "        try {",
-        "          const face = remote?.session;",
-        "          if (typeof face?.modelCatalog === 'function') modelCatalog = face.modelCatalog.bind(face);",
-        "        } catch {",
-        "          modelCatalog = undefined;",
-        "        }",
-        "        if (modelCatalog === undefined) {",
-        "          setModels({ status: 'error', groups: [] });",
-        "          return;",
-        "        }",
-        "        Promise.resolve(modelCatalog()).then((response) => {",
+        "      const loadModels = React.useCallback(() => {",
+        "        let alive = true;",
+        "        loadModelCatalog(remote, getService).then((next) => {",
+        "          if (alive) setModels(next);",
+        "        });",
+        "        return () => { alive = false; };",
+        "      }, [remote, getService]);",
+        "      React.useEffect(() => loadModels(), [loadModels]);",
       ].join('\n'),
       [
+        "      const loadModels = React.useCallback(() => {",
+        "        // DSH 0.1.2: the model catalog moved behind the host remote face",
+        "        // (ctx.remote.session.modelCatalog()); 0.1.1's connection.api.llm is",
+        "        // gone. Degrade to the error notice when the face is unavailable so",
+        "        // the card still renders with configured values intact.",
         "        if (remote?.session?.modelCatalog === undefined) {",
         "          setModels({ status: 'error', groups: [] });",
         "          return;",
         "        }",
         "        Promise.resolve(remote.session.modelCatalog()).then((response) => {",
+        "          if (response?.ok !== true || response.value === undefined) {",
+        "            setModels({ status: 'error', groups: [] });",
+        "            return;",
+        "          }",
+        "          const groups = (response.value.groups ?? []).map((group) => ({",
+        "            id: group.id,",
+        "            name: group.name,",
+        "            models: group.models.map((model) => ({",
+        "              id: model.id,",
+        "              name: model.name,",
+        "              // reasoning.efforts are the per-model supported effort levels;",
+        "              // the effort dropdown and its mismatch check read them here.",
+        "              ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),",
+        "            })),",
+        "          }));",
+        "          setModels({ status: 'ready', groups });",
+        "        }).catch(() => setModels({ status: 'error', groups: [] }));",
+        "      }, [remote]);",
+        "      React.useEffect(() => { loadModels(); }, [loadModels]);",
       ].join('\n'),
       )
       // 0.8.0 makes the editor inherit missing roles from the shipped base (so a
@@ -1130,7 +1254,16 @@ console.log('\n[rc.2 contract + baseline preservation]');
       ].join('\n'), '')
       .replaceAll("color: color.text, background: 'var(--dsw-alias-bg-layer-3)'", "color: color.text, background: 'transparent'");
   };
-  check(normalize(helperRegion(source)) === normalize(helperRegion(legacy)), 'historical helpers and complete card behavior are preserved apart from the rc.2 revision argument and the icon-name adaptation');
+  const normalizedCurrent = normalize(helperRegion(source));
+  const normalizedLegacy = normalize(helperRegion(legacy));
+  if (normalizedCurrent !== normalizedLegacy) {
+    let at = 0;
+    while (at < normalizedCurrent.length && normalizedCurrent[at] === normalizedLegacy[at]) at++;
+    console.log('  normalized diff at ' + at);
+    console.log('  current: ' + JSON.stringify(normalizedCurrent.slice(Math.max(0, at - 120), at + 520)));
+    console.log('  legacy:  ' + JSON.stringify(normalizedLegacy.slice(Math.max(0, at - 120), at + 520)));
+  }
+  check(normalizedCurrent === normalizedLegacy, 'historical helpers and complete card behavior are preserved apart from the rc.2 revision argument and the icon-name adaptation');
   for (const [manifestPath, expectedClient] of [['package.json', './npm-package/client/client.js'], ['npm-package/package.json', './client/client.js']]) {
     const manifest = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', manifestPath), 'utf8'));
     check(manifest.exports['./client'] === expectedClient, manifestPath + ': client export resolves the restored bundle');

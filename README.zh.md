@@ -1,13 +1,13 @@
 # oh-my-dsh-slim
 
-**oh-my-dsh-slim · 0.8.11 · DSH 0.2–0.3 兼容版本线**
+**oh-my-dsh-slim · 0.8.12 · DSH 0.2–0.3 兼容版本线**
 
 在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）中适配
 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) 的角色委派体系：
 **orchestrator + 5 个启用的专职角色**，交付为从插件组合包挂载的**声明式原生 agent 预设**，
 不是独立应用，也不需要手工复制预设目录。
 
-> **宿主范围：`>=0.2.0-rc.2 <0.4.0-0`；实测宿主：DSH 0.2.0-rc.2、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.5、0.2.2-rc.1、0.2.2-rc.4、0.2.2-rc.5 与 0.3.0-rc.1（0.2.2 与 0.3 两条线均为完整零模型矩阵）。DSH 0.2.2-rc.3 另在官方桌面以 3 路真实委派验证。**
+> **宿主范围：`>=0.2.0-rc.2 <0.4.0-0`；实测宿主：DSH 0.2.0-rc.2、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.5、0.2.2-rc.1、0.2.2-rc.4、0.2.2-rc.5、0.3.0-rc.1 与 0.3.0-rc.4（0.2.2 与 0.3 两条线均为完整零模型矩阵）。DSH 0.2.2-rc.3 另在官方桌面以 3 路真实委派验证。**
 > 门禁是 per-core 白名单：0.2.0、0.2.1、0.2.2 与 0.3.0 的预发布/稳定/后续补丁放行；未列入 core 的
 > 预发布（例如 `0.3.1-rc.1`、`0.2.3-rc.1`）会被拒绝，直到有版本明确放行。
 > 升级策略：所需 API 不变时维持 0.2 与 0.3 两条版本线兼容，验证新宿主后才宣称实测支持。
@@ -18,6 +18,13 @@
 
 Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署名。
 见 [LICENSE](./LICENSE)。English version: [README.md](./README.md)。
+
+> **0.8.12（2026-12-19）：设置卡片的模型目录在 DSH 0.3 上恢复可用。** DSH 0.3 把模型目录的
+> Remote API 从 `remote.session.modelCatalog()` 挪到了 `remote.models.catalog()`。设置卡片仍只检查
+> 旧方法，导致 0.3 宿主上角色模型下拉全部显示「模型目录不可用」，而宿主自带的模型选择器正常。
+> 卡片现在通过 `ctx.get` 探测可选的 `remote.models` 命名空间（不放进硬 inject，不影响 0.2 宿主），
+> 失败时回退到 `remote.session.modelCatalog()`，并统一归一化两代响应。由 Jason6809 在 PR #16 中
+> 报告并修复；已在 0.3.0-rc.1 与 0.3.0-rc.4 上验证。
 
 > **0.8.11（2026-12-13）：接入 0.3 版本线，并内置 verification-planning 技能。** DSH 0.3.0-rc.1 是
 > 新 minor 线的首个版本，门禁在明确放行前会拒绝它：`engines.dsh` 与 8 个 peer 现在都放行
@@ -151,7 +158,7 @@ Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署�
 桌面 App 的 `desktop` profile **只能通过桌面插件管理器管理**，不能使用 `dsh plugin --profile desktop`。在管理器的安装入口填写固定版本：
 
 ```text
-oh-my-dsh-slim@0.8.11
+oh-my-dsh-slim@0.8.12
 ```
 
 请按发布说明中的明确版本安装，不要依赖浮动 tag，也不要替换为持续变动的开发分支。
@@ -161,7 +168,7 @@ oh-my-dsh-slim@0.8.11
 以下 CLI 命令仅适用于非桌面管理的 profile：
 
 ```bash
-dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.11
+dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.12
 ```
 
 本地 checkout 也可——安装仓库根目录即可，其 export map 提供与发布包相同的模块：
