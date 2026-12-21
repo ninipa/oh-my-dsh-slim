@@ -1,6 +1,6 @@
 # oh-my-dsh-slim
 
-**oh-my-dsh-slim · 0.8.12 · DSH 0.2–0.3 compatibility line**
+**oh-my-dsh-slim · 0.8.13 · DSH 0.2–0.3 compatibility line**
 
 A port of [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim)'s specialist
 subagent delegation for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH):
@@ -22,6 +22,17 @@ directory to copy.
 
 Persona text is adapted from oh-my-opencode-slim (MIT © 2025 alvinunreal), with attribution
 retained. See [LICENSE](./LICENSE). 中文版见 [README.zh.md](./README.zh.md).
+
+> **0.8.13 (2026-12-21): `subagent_result` no longer leaks a Cordis injection error.** Resolving a
+> subagent name that is not in the caller's own catalog (for example in a forked session, where
+> inherited catalog events are not part of `ownEvents()`) fell through to `ctx.subagents` before
+> `ctx.get('subagents')`. The row only injects `tools` and `loader`, and Cordis throws on an
+> undeclared property read, so the raw `cannot get property "subagents" without inject` error
+> reached the model. The lookup now reads through `ctx.get` first (the optional service stays
+> optional), falling back to a direct property read only on plain contexts. Also normalized line
+> endings when the client-card test reads the bundle, fixing its historical-helper comparison on
+> Windows CRLF checkouts. Reported by hyee in issue #17; verified on 0.3.0-rc.4: T0, 208 tests,
+> eight smokes.
 
 > **0.8.12 (2026-12-19): the settings card's model catalog works on DSH 0.3 again.** DSH 0.3 moved
 > the catalog Remote API from `remote.session.modelCatalog()` to `remote.models.catalog()`. The
@@ -202,7 +213,7 @@ are enabled, and a single enabled seat is an ordinary read-only delegation.
 The desktop App exclusively manages its `desktop` profile. Install/update/remove through its plugin manager, **not** `dsh plugin --profile desktop`. Enter this pinned package spec:
 
 ```text
-oh-my-dsh-slim@0.8.12
+oh-my-dsh-slim@0.8.13
 ```
 
 Install by exact version from the release notes rather than a moving tag, and never substitute a
@@ -212,7 +223,7 @@ source and release tags: [ninipa/oh-my-dsh-slim](https://github.com/ninipa/oh-my
 The CLI commands below apply only to non-desktop-managed profiles:
 
 ```bash
-dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.12
+dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.13
 ```
 
 For a local checkout instead, install the repository root — its export map serves the same modules

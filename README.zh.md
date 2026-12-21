@@ -1,6 +1,6 @@
 # oh-my-dsh-slim
 
-**oh-my-dsh-slim · 0.8.12 · DSH 0.2–0.3 兼容版本线**
+**oh-my-dsh-slim · 0.8.13 · DSH 0.2–0.3 兼容版本线**
 
 在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）中适配
 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) 的角色委派体系：
@@ -18,6 +18,14 @@
 
 Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署名。
 见 [LICENSE](./LICENSE)。English version: [README.md](./README.md)。
+
+> **0.8.13（2026-12-21）：`subagent_result` 不再泄漏 Cordis 注入错误。** 当子代理名字不在调用者
+> 自有 catalog 中时（例如 fork 会话：继承来的 catalog 事件不属于 `ownEvents()`），查找会先求值
+> `ctx.subagents` 再回退 `ctx.get('subagents')`。该插件行只注入 `tools` 与 `loader`，Cordis 读取
+> 未声明属性会直接抛错，于是原始 `cannot get property "subagents" without inject` 被暴露给模型。
+> 现在优先通过 `ctx.get` 读取（该服务保持可选），仅普通上下文才直接读属性。同时修复客户端卡片
+> 测试在 Windows CRLF 检出下的历史对比失败（读入时统一换行符）。由 hyee 在 issue #17 报告；已在
+> 0.3.0-rc.4 验证：T0、208 项测试、8 个 smoke。
 
 > **0.8.12（2026-12-19）：设置卡片的模型目录在 DSH 0.3 上恢复可用。** DSH 0.3 把模型目录的
 > Remote API 从 `remote.session.modelCatalog()` 挪到了 `remote.models.catalog()`。设置卡片仍只检查
@@ -158,7 +166,7 @@ Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署�
 桌面 App 的 `desktop` profile **只能通过桌面插件管理器管理**，不能使用 `dsh plugin --profile desktop`。在管理器的安装入口填写固定版本：
 
 ```text
-oh-my-dsh-slim@0.8.12
+oh-my-dsh-slim@0.8.13
 ```
 
 请按发布说明中的明确版本安装，不要依赖浮动 tag，也不要替换为持续变动的开发分支。
@@ -168,7 +176,7 @@ oh-my-dsh-slim@0.8.12
 以下 CLI 命令仅适用于非桌面管理的 profile：
 
 ```bash
-dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.12
+dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.13
 ```
 
 本地 checkout 也可——安装仓库根目录即可，其 export map 提供与发布包相同的模块：

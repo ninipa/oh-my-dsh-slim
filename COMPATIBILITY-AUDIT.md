@@ -71,6 +71,20 @@ predate the namespace still load), falls back to `remote.session.modelCatalog()`
 fixed by Jason6809 in PR #16; verified on DSH 0.3.0-rc.1 and 0.3.0-rc.4 (T0, 207 tests, eight
 smokes on both lines).
 
+## 0.8.13 addendum (2026-12-21): `subagent_result` optional-service lookup
+
+`resolveSubagentTarget()` resolved the optional `subagents` service as
+`ctx?.subagents ?? ctx.get('subagents')`. The `subagent-result` row injects only `tools` and
+`loader`, and Cordis throws on a direct read of an undeclared service property
+(`cannot get property "subagents" without inject`), so the `??` fallback never ran. The normal
+path hides this because names recorded in the caller's own `subagent/catalog` resolve without the
+service; in a forked session `ownEvents()` excludes the inherited prefix, so a pre-fork name
+reaches the fallback and leaks the raw Cordis error to the model. The lookup now reads through
+`ctx.get` first and falls back to a direct property read only on plain contexts without `get`.
+The client-card test also normalizes line endings at read time so the historical-helper
+comparison passes on Windows CRLF checkouts. Reported by hyee in issue #17; verified on DSH
+0.3.0-rc.4: T0 (including the host-row audit), 208 tests, eight smokes.
+
 ## Required runtime adaptations
 
 - Replace removed directory-preset discovery with the host native registry and host-resolved plugin composition.

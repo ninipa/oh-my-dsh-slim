@@ -4,6 +4,22 @@ All notable changes to oh-my-dsh-slim. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions match npm
 package releases where applicable.
 
+## [0.8.13] — subagent_result optional-service lookup; Windows test portability
+
+- **`subagent_result` optional-service lookup.** Resolving a model-facing subagent name that was
+  not in the caller's own `subagent/catalog` (notably in a forked session, whose `ownEvents()`
+  excludes the inherited prefix) fell through to `ctx.subagents` before `ctx.get('subagents')`.
+  The row injects only `tools` and `loader`, and Cordis throws on an undeclared property read, so
+  the raw `cannot get property "subagents" without inject` error reached the model. The lookup now
+  reads the optional service through `ctx.get` first (as `roles.js` does) and only falls back to
+  direct property access on plain/legacy contexts without `get`.
+- **Credit.** Reported by hyee in issue #17.
+- **Windows test portability.** `test/client-card.test.mjs` now normalizes line endings when it
+  reads the client bundle and the legacy baseline, fixing the historical-helper comparison on a
+  CRLF (`core.autocrlf`) checkout; the bundle is unchanged.
+- **Verified** on DSH 0.3.0-rc.4: T0 (including the host-row audit), 208 tests, and all eight
+  smokes.
+
 ## [0.8.12] — DSH 0.3 model catalog in the settings card
 
 - **Settings card model catalog on DSH 0.3.** DSH 0.3 moved the catalog Remote API from

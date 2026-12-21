@@ -31,6 +31,23 @@ test('subagent target keeps the input on hosts without resolveName', async () =>
   assert.equal(await resolveSubagentTarget({}, { id: 'parent' }, 'agent-1', undefined), 'agent-1');
 });
 
+test('subagent target reads the fallback service through ctx.get on a Cordis-shaped context', async () => {
+  const id = '11111111-2222-3333-4444-555555555555';
+  const lookups = [];
+  const ctx = {
+    get(name) {
+      lookups.push(name);
+      return name === 'subagents' ? { resolveName: async () => id } : undefined;
+    },
+    get subagents() {
+      // Cordis throws this when a plugin reads an undeclared service property.
+      throw new Error('cannot get property "subagents" without inject');
+    },
+  };
+  assert.equal(await resolveSubagentTarget(ctx, catalogAgent([]), 'unrecorded-name', undefined), id);
+  assert.deepEqual(lookups, ['subagents']);
+});
+
 const catalogEvent = (childId, name) => ({ type: 'subagent/catalog', data: { version: 3, childId, name, label: 'role · task' } });
 const catalogAgent = events => ({ session: { ownEvents: () => events } });
 

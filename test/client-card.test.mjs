@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { validateConfigDocument } from '../npm-package/preset/config.js';
 
 const clientPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'npm-package', 'client', 'client.js');
-const source = readFileSync(clientPath, 'utf8');
+// Normalize line endings at read time: a Windows checkout (core.autocrlf) turns
+// the bundle into CRLF, and the historical helper extraction below matches
+// LF-delimited source text before helperRegion() ever sees it.
+const source = readFileSync(clientPath, 'utf8').replaceAll('\r\n', '\n');
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -1059,7 +1062,7 @@ console.log('\n[rc.2 contract + baseline preservation]');
   check(events.disposed === true, 'disposing the client removes its whileServed registration');
   check(source.includes('writeSettings(scope, writeOps, liveRevision(scope, snap.revision))'), 'bundled settings writes pass the rc.2 revision fence (read live, not from state)');
   check(source.includes('result === false'), 'a rejected write is surfaced instead of reported as saved');
-  const legacy = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'legacy', 'v0.5.3', 'npm-package', 'client', 'client.js'), 'utf8');
+  const legacy = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'legacy', 'v0.5.3', 'npm-package', 'client', 'client.js'), 'utf8').replaceAll('\r\n', '\n');
   // The 0.8.0 council UI intentionally changes RoleRow and the card layout, so
   // the historical byte comparison covers the pure helpers (write planner,
   // draft builder, profile serialization) up to RoleRow; the card itself is

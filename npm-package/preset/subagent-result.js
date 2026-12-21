@@ -60,7 +60,12 @@ export async function resolveSubagentTarget(ctx, parent, handle, signal) {
   // sessionQuery, which a profile may not mount.
   const recorded = childIdForName(parent, handle);
   if (recorded !== void 0) return recorded;
-  const subagents = ctx?.subagents ?? (typeof ctx?.get === 'function' ? ctx.get('subagents') : undefined);
+  // `subagents` is not in this row's inject list, so a direct read on a Cordis
+  // context throws (`cannot get property "subagents" without inject`) before a
+  // `??` fallback can run. Resolve the optional service through `ctx.get`
+  // first, like roles.js does; only plain/legacy contexts without `get` read
+  // the property directly.
+  const subagents = typeof ctx?.get === 'function' ? ctx.get('subagents') : ctx?.subagents;
   if (parent === undefined || typeof subagents?.resolveName !== 'function') return handle;
   return subagents.resolveName(parent, handle, signal);
 }
