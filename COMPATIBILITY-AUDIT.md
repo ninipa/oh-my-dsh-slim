@@ -71,6 +71,22 @@ predate the namespace still load), falls back to `remote.session.modelCatalog()`
 fixed by Jason6809 in PR #16; verified on DSH 0.3.0-rc.1 and 0.3.0-rc.4 (T0, 207 tests, eight
 smokes on both lines).
 
+## 0.8.14 addendum (2026-12-25): DSH 0.2.2+/0.3 fixed-selection sync
+
+Host `prepareRequest()` fixes each step's model selection in `preStep` and rejects any
+provider/model/reasoning-effort difference returned from `agent/request` (`0.2.2-rc.5` and
+`0.3.0-rc.4` carry the same check). `subagent-roles` previously rewrote those fields in the request
+waterfall, so a pinned-route role could fail before any model call after a live config change
+(issue #18: effort; shh072414 follow-up: pinned provider/model saved after process start, and the
+Council seats). On hosts exposing `agent.model.select()`, role children now synchronize the live
+selection at `agent/created` (new delegates/retries), in a per-child `agent/pre-step` listener,
+and in `tools/post-execute` (before the next request); the request hook keeps the fixed selection
+and only adjusts temperature/maxTokens. Hosts without `model.select()` keep the request-hook
+patch path. A failed metadata lookup no longer applies an unverified effort. Verified on
+0.3.0-rc.4 and 0.2.2-rc.5: T0 (including the host-row audit), 216 tests, nine smokes (new
+`test/selection-sync-smoke.cjs` runs the real strict validation). Known boundary: an idle child
+woken after a config edit keeps its already-fixed selection for the first step, then switches.
+
 ## 0.8.13 addendum (2026-12-21): `subagent_result` optional-service lookup
 
 `resolveSubagentTarget()` resolved the optional `subagents` service as

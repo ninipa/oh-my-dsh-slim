@@ -164,7 +164,7 @@ const hostImport = name => import(pathToFileURL(requireHost.resolve(name)).href)
   const scopeProfiles = { a: { roles: { oracle: { temperature: 0.2, effort: 'none' } } }, b: { roles: { oracle: { temperature: 0.8, effort: 'none' } } } };
   const handlers = [];
   const makeHook = scoped => ({ loader: ctx.get('loader'), get: key => key === 'omdsProfiles' ? { read: id => scopeProfiles[id] } : ctx.get(key),
-    effect: callback => callback(), on: (event, handler) => { handlers.push(handler); return () => {}; },
+    effect: callback => callback(), on: (event, handler) => { handlers.push({ event, handler }); return () => {}; },
     ...{} });
   // Keep the genuine host scope tag by extending the real Cordis context;
   // only event collection/config channel are supplied as an injectable fixture.
@@ -174,7 +174,7 @@ const hostImport = name => import(pathToFileURL(requireHost.resolve(name)).href)
   };
   installHook(namedRootA.ctx, 'a'); installHook(namedRootB.ctx, 'b');
   const fakeAgent = scoped => ({ ctx: scoped, session: { header: { origin: 'subagent', delegationDepth: 1 }, ownEvents: () => [{ type: 'subagent/descriptor', data: { persona: 'Internal role id: oh-my-dsh-slim-role:oracle.' } }] } });
-  const runHook = agent => handlers.reduceRight((next, handler) => () => handler({ agent }, next), async () => ({ temperature: 0.4, reasoningEffort: 'high' }))();
+  const runHook = agent => handlers.filter((entry) => entry.event === 'agent/request').map((entry) => entry.handler).reduceRight((next, handler) => () => handler({ agent }, next), async () => ({ temperature: 0.4, reasoningEffort: 'high' }))();
   const patched = await Promise.all([runHook(fakeAgent(childA.ctx)), runHook(fakeAgent(childB.ctx))]);
   assert.deepEqual(patched.map(row => row.temperature), [0.2, 0.8]);
   await childA.dispose(); await childB.dispose(); await namedRootA.dispose(); await namedRootB.dispose();

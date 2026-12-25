@@ -4,6 +4,35 @@ All notable changes to oh-my-dsh-slim. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions match npm
 package releases where applicable.
 
+## [0.8.14] — DSH 0.2.2+/0.3 fixed-selection compatibility for role models
+
+DSH 0.2.2+ (including 0.3) fixes each step's model selection in `preStep`; `prepareRequest()`
+rejects any provider/model/reasoning-effort change returned from the `agent/request` waterfall
+(`use agent.model.select() before step preparation`). The role request hook rewrote those fields,
+so a pinned-route role could fail before any model call after a live config change — issue #18
+(effort) and its pinned provider/model follow-up (Council seats, or a model saved after process
+start; previously only a full DSH restart avoided it).
+
+- **Selection synced before step preparation.** On hosts exposing `agent.model.select()`, role
+  children synchronize the live configuration at `agent/created` (new delegations/retries),
+  in a per-child `agent/pre-step` listener (subsequent steps), and in `tools/post-execute`
+  (immediately after tool execution, before the next request). Scope guards and a small cache
+  limit the work to this preset's role children.
+- **Request hook only adjusts controls.** On selection-verifying hosts, `agent/request` keeps
+  the step's fixed provider/model/effort and applies only temperature/maxTokens; hosts without
+  `agent.model.select()` keep the original request-hook patch path.
+- **Metadata failure is fail-closed.** An unverified effort is no longer written into the request
+  when model metadata cannot be resolved; the resolved selection is kept.
+- **Tests.** New `test/selection-sync-smoke.cjs` runs real host validation (no interception) for
+  a fresh child with stale spawn options, a pinned provider/model saved after mount, and an
+  in-flight provider/model/effort change during a tool call. Unit coverage expanded to 216 tests;
+  smokes now number nine.
+- **Known boundary.** A fresh delegation and an in-flight next step pick up the new selection
+  immediately; an idle child woken after a config edit keeps its already-fixed selection for its
+  first step and switches on the following step.
+- **Credit and verification.** Reported by hyee (#18) and shh072414 (pinned-route follow-up).
+  Verified on 0.3.0-rc.4 and 0.2.2-rc.5: T0, 216 tests, nine smokes.
+
 ## [0.8.13] — subagent_result optional-service lookup; Windows test portability
 
 - **`subagent_result` optional-service lookup.** Resolving a model-facing subagent name that was

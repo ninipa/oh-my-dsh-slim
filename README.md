@@ -1,6 +1,6 @@
 # oh-my-dsh-slim
 
-**oh-my-dsh-slim · 0.8.13 · DSH 0.2–0.3 compatibility line**
+**oh-my-dsh-slim · 0.8.14 · DSH 0.2–0.3 compatibility line**
 
 A port of [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim)'s specialist
 subagent delegation for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH):
@@ -22,6 +22,16 @@ directory to copy.
 
 Persona text is adapted from oh-my-opencode-slim (MIT © 2025 alvinunreal), with attribution
 retained. See [LICENSE](./LICENSE). 中文版见 [README.zh.md](./README.zh.md).
+
+> **0.8.14 (2026-12-25): role selection is applied through `agent.model.select()` before steps.** DSH
+> 0.2.2+ fixed each step's model selection in `preStep` and rejects any provider/model/effort
+> difference returned from `agent/request`; the old request hook could fail pinned-route roles after
+> a live config change, including Council seats and a pinned provider/model saved after process
+> start. Role children now synchronize their selection through `agent.model.select()` at creation,
+> before each subsequent step, and after tool execution; on those hosts the request hook only
+> adjusts temperature/maxTokens and keeps the fixed selection. A failed metadata lookup no longer
+> applies an unverified effort. Reported by hyee (issue #18) and shh072414 (pinned-route repro).
+> Verified on 0.3.0-rc.4 and 0.2.2-rc.5: T0, 216 tests, nine smokes.
 
 > **0.8.13 (2026-12-21): `subagent_result` no longer leaks a Cordis injection error.** Resolving a
 > subagent name that is not in the caller's own catalog (for example in a forked session, where
@@ -213,7 +223,7 @@ are enabled, and a single enabled seat is an ordinary read-only delegation.
 The desktop App exclusively manages its `desktop` profile. Install/update/remove through its plugin manager, **not** `dsh plugin --profile desktop`. Enter this pinned package spec:
 
 ```text
-oh-my-dsh-slim@0.8.13
+oh-my-dsh-slim@0.8.14
 ```
 
 Install by exact version from the release notes rather than a moving tag, and never substitute a
@@ -223,7 +233,7 @@ source and release tags: [ninipa/oh-my-dsh-slim](https://github.com/ninipa/oh-my
 The CLI commands below apply only to non-desktop-managed profiles:
 
 ```bash
-dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.13
+dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.14
 ```
 
 For a local checkout instead, install the repository root — its export map serves the same modules

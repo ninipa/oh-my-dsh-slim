@@ -1,6 +1,6 @@
 # oh-my-dsh-slim
 
-**oh-my-dsh-slim · 0.8.13 · DSH 0.2–0.3 兼容版本线**
+**oh-my-dsh-slim · 0.8.14 · DSH 0.2–0.3 兼容版本线**
 
 在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）中适配
 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) 的角色委派体系：
@@ -18,6 +18,14 @@
 
 Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署名。
 见 [LICENSE](./LICENSE)。English version: [README.md](./README.md)。
+
+> **0.8.14（2026-12-25）：角色选择在步准备前通过 `agent.model.select()` 落定。** DSH 0.2.2+ 在
+> `preStep` 固定每步的模型 selection，`agent/request` 返回不同的 provider/model/effort 会被拒绝；
+> 旧的请求钩子在运行中改配置后会让固定路由角色失败，包括 Council 席位以及进程启动后才保存的
+> 固定 provider/model。角色子代理现在在创建时、后续每步之前、工具执行后通过 `agent.model.select()`
+> 同步选择；在这些宿主上请求钩子只调整 temperature/maxTokens，保持已固定的 selection。metadata
+> 查询失败时不再写入未验证的 effort。由 hyee（issue #18）与 shh072414（固定路由复现）报告。已在
+> 0.3.0-rc.4 与 0.2.2-rc.5 验证：T0、216 项测试、九个 smoke。
 
 > **0.8.13（2026-12-21）：`subagent_result` 不再泄漏 Cordis 注入错误。** 当子代理名字不在调用者
 > 自有 catalog 中时（例如 fork 会话：继承来的 catalog 事件不属于 `ownEvents()`），查找会先求值
@@ -166,7 +174,7 @@ Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署�
 桌面 App 的 `desktop` profile **只能通过桌面插件管理器管理**，不能使用 `dsh plugin --profile desktop`。在管理器的安装入口填写固定版本：
 
 ```text
-oh-my-dsh-slim@0.8.13
+oh-my-dsh-slim@0.8.14
 ```
 
 请按发布说明中的明确版本安装，不要依赖浮动 tag，也不要替换为持续变动的开发分支。
@@ -176,7 +184,7 @@ oh-my-dsh-slim@0.8.13
 以下 CLI 命令仅适用于非桌面管理的 profile：
 
 ```bash
-dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.13
+dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.14
 ```
 
 本地 checkout 也可——安装仓库根目录即可，其 export map 提供与发布包相同的模块：

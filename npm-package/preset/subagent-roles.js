@@ -287,10 +287,12 @@ async function requestConfig(ctx, payload, resolved) {
     : await resolveRoute(ctx, effortRoute, facts, true);
 
   if (effortRequested) {
-    // `effortInfo === undefined` means the lookup failed: keep the saved level
-    // and let the host judge it (fail-open, matching the reroute decision
-    // above). Metadata without declared efforts means the model has no effort
-    // control, so no explicit level is supported.
+    // `effortInfo === undefined` means the lookup failed: an unverified level
+    // is never proposed (the host rejects a level that differs from the step's
+    // fixed selection, and a level the route may not offer is not ours to
+    // guess). Keep whatever the resolved route already selected. Metadata
+    // without declared efforts means the model has no effort control, so no
+    // explicit level is supported.
     const declared = declaredEfforts(effortInfo);
     const supported = effortInfo === undefined ? undefined : (declared ?? []).includes(effort);
     if (supported === false) {
@@ -309,7 +311,7 @@ async function requestConfig(ctx, payload, resolved) {
         : undefined;
       if (fallback === undefined) dropEffort = true;
       warnEffortFallback(ctx, facts, effortRoute, effort, declared ?? [], fallback);
-    } else if (effort !== resolved?.reasoningEffort) {
+    } else if (supported === true && effort !== resolved?.reasoningEffort) {
       patch.reasoningEffort = effort;
     }
   } else if (following && onSessionRoute) {
@@ -351,17 +353,152 @@ async function requestConfig(ctx, payload, resolved) {
 }
 
 /** Apply the row: one standing listener for every role in this preset. */
+/**
+ * Build the selection fields of a resolved request config (provider, model,
+ * and, when present, the explicit effort). Controls such as maxTokens and
+ * temperature are not part of a model selection.
+ */
+function selectionOf(config) {
+  if (!text(config?.provider) || !text(config?.model)) return undefined;
+  return {
+    provider: config.provider,
+    model: config.model,
+    ...(text(config.reasoningEffort) ? { reasoningEffort: config.reasoningEffort } : {}),
+  };
+}
+
+/** Whether two detached selections name the same route and effort. */
+function sameSelection(left, right) {
+  return left.provider === right.provider
+    && left.model === right.model
+    && left.reasoningEffort === right.reasoningEffort;
+}
+
+/** The live selection of an agent when the host exposes the model-selection API. */
+function currentSelection(agent) {
+  if (typeof agent?.model?.current !== 'function') return undefined;
+  try {
+    return selectionOf(agent.model.current());
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether two LLM request configs are field-for-field identical. */
+function sameConfig(left, right) {
+  const keys = new Set([...Object.keys(left ?? {}), ...Object.keys(right ?? {})]);
+  for (const key of keys) if (!Object.is(left?.[key], right?.[key])) return false;
+  return true;
+}
+
+/**
+ * Plan the selection this role child should run on with the live config.
+ *
+ * Reuses the request-config rules against the child's current selection: the
+ * returned selection is only the provider/model/effort part, never controls.
+ * Returns undefined when the selection already matches or cannot be resolved.
+ */
+async function plannedSelection(ctx, agent, current) {
+  if (current === undefined) return undefined;
+  const next = await requestConfig(ctx, { agent }, current);
+  if (next === undefined) return undefined;
+  const desired = selectionOf(next);
+  if (desired === undefined || sameSelection(current, desired)) return undefined;
+  return desired;
+}
+
+/** Last config/selection signature synced for each role child. */
+const lastSyncKey = new WeakMap();
+
+/**
+ * Bring a live role child's selection up to date through the host's own
+ * `agent.model.select()` — BEFORE the next step captures it. Hosts that verify
+ * a request against the step's fixed selection (DSH 0.2.2+; strict on effort
+ * since 0.3) cannot accept a selection change in `agent/request`.
+ *
+ * `subagent-roles.js` keeps the optional services optional: a host without the
+ * model API keeps its legacy request-hook path.
+ */
+export async function syncRoleSelection(ctx, agent) {
+  if (typeof agent?.model?.select !== 'function') return false;
+  const roleId = roleIdForAgent(agent);
+  if (!ROLE_IDS.includes(roleId)) return false;
+  const current = currentSelection(agent);
+  if (current === undefined) return false;
+  // Avoid re-resolving model metadata on every tool call when nothing that
+  // feeds the selection (role config, parent route, current selection) changed.
+  const facts = roleFacts(ctx, agent);
+  const parent = parentRoute(ctx, agent);
+  const key = JSON.stringify([roleId, facts?.configured ?? null, current, parent ?? null]);
+  if (lastSyncKey.get(agent) === key) return false;
+  const desired = await plannedSelection(ctx, agent, current);
+  if (desired === undefined) {
+    lastSyncKey.set(agent, key);
+    return false;
+  }
+  agent.model.select(desired);
+  lastSyncKey.set(agent, key);
+  return true;
+}
+
 export function apply(ctx, config = {}) {
   bindProfileContext(ctx, config.profileId);
   const scopeModule = ctx.loader !== undefined ? hostImport(ctx, '@deepseek-ai/dsh-scope') : undefined;
+  const inScope = async (agent) => {
+    if (!scopeModule) return true;
+    const scope = await scopeModule;
+    const owner = scope.scopeOf(ctx);
+    return owner !== undefined && agent?.ctx !== undefined
+      && scope.scopeChainOf(scope.scopeOf(agent.ctx)).includes(owner);
+  };
+  const warnSync = (error) => {
+    ctx.logger?.warn?.('oh-my-dsh-slim: role selection sync failed: ' + String(error?.message ?? error));
+  };
   ctx.effect(() => ctx.on('agent/request', async (payload, next) => {
-    if (scopeModule) {
-      const scope = await scopeModule;
-      const owner = scope.scopeOf(ctx);
-      if (owner === undefined || !payload?.agent?.ctx || !scope.scopeChainOf(scope.scopeOf(payload.agent.ctx)).includes(owner)) return next();
-    }
+    if (!(await inScope(payload?.agent))) return next();
     const resolved = await next();
     const nextConfig = await requestConfig(ctx, payload, resolved);
-    return nextConfig === undefined ? resolved : nextConfig;
+    if (nextConfig === undefined) return resolved;
+    if (typeof payload?.agent?.model?.select !== 'function') return nextConfig;
+    // DSH 0.2.2+ fixes the step selection before this waterfall and rejects a
+    // returned provider/model/effort that differs. The selection is applied
+    // through agent.model.select() before step preparation; here only controls
+    // (maxTokens/temperature) may differ.
+    const constrained = { ...nextConfig, provider: resolved.provider, model: resolved.model };
+    if (Object.prototype.hasOwnProperty.call(resolved, 'reasoningEffort')) constrained.reasoningEffort = resolved.reasoningEffort;
+    else delete constrained.reasoningEffort;
+    return sameConfig(resolved, constrained) ? resolved : constrained;
   }, { global: true }), 'omds-subagent-roles: agent/request');
+
+  ctx.effect(() => ctx.on('agent/created', async ({ agent }) => {
+    if (typeof agent?.model?.select !== 'function') return;
+    if (!ROLE_IDS.includes(roleIdForAgent(agent))) return;
+    try {
+      if (await inScope(agent)) await syncRoleSelection(ctx, agent);
+    } catch (error) {
+      warnSync(error);
+    }
+    // Reconcile on every step too: the pre-step payload's selection was
+    // captured before this waterfall, so selecting here applies to the next
+    // step while the current step still runs its already-fixed selection.
+    if (typeof agent?.ctx?.on === 'function') {
+      agent.ctx.on('agent/pre-step', async (payload, next) => {
+        try {
+          await syncRoleSelection(ctx, payload?.agent ?? agent);
+        } catch (error) {
+          warnSync(error);
+        }
+        return next();
+      }, { prepend: true });
+    }
+  }), 'omds-subagent-roles: selection before steps');
+
+  ctx.effect(() => ctx.on('tools/post-execute', async (exec, result, next) => {
+    try {
+      if (await inScope(exec?.agent)) await syncRoleSelection(ctx, exec.agent);
+    } catch (error) {
+      warnSync(error);
+    }
+    return next();
+  }, { global: true }), 'omds-subagent-roles: selection after tools');
 }

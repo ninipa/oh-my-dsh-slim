@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply } from '../npm-package/preset/subagent-roles.js';
+import { apply, syncRoleSelection } from '../npm-package/preset/subagent-roles.js';
 
 const BASE = 'deepseek-official';
 const PRO = 'deepseek-v4-pro';
@@ -26,7 +26,7 @@ function harness({ profiles, info, agents }) {
       return undefined;
     },
     effect: (factory) => factory(),
-    on: (event, handler) => { handlers.push(handler); return () => {}; },
+    on: (event, handler) => { handlers.push({ event, handler }); return () => {}; },
   };
   return { ctx, handlers, warnings };
 }
@@ -55,8 +55,9 @@ async function run({ profiles, info, roleId = 'oracle', agent, resolved, parent,
     : { get: (id) => (id === parentId ? parentAgent(parent) : undefined) };
   const { ctx, handlers, warnings } = harness({ profiles, info, agents });
   apply(ctx, { profileId: 'p' });
-  assert.equal(handlers.length, 1);
-  const result = await handlers[0]({ agent: agent ?? child(roleId, parent === undefined ? undefined : parentId) }, async () => resolved);
+  const request = handlers.filter((entry) => entry.event === 'agent/request');
+  assert.equal(request.length, 1);
+  const result = await request[0].handler({ agent: agent ?? child(roleId, parent === undefined ? undefined : parentId) }, async () => resolved);
   return { result, warnings };
 }
 
@@ -346,10 +347,11 @@ test('a named profile is reread for every request', async () => {
   apply(ctx, { profileId: 'p' });
   const agent = child('oracle');
   const resolved = { provider: BASE, model: PRO, reasoningEffort: 'max', temperature: 0.1, maxTokens: 128000 };
-  const first = await handlers[0]({ agent }, async () => resolved);
+  const request = handlers.find((entry) => entry.event === 'agent/request').handler;
+  const first = await request({ agent }, async () => resolved);
   assert.equal(first.model, 'route-a');
   profiles.p.roles.oracle.model = 'route-b';
-  const second = await handlers[0]({ agent }, async () => resolved);
+  const second = await request({ agent }, async () => resolved);
   assert.equal(second.model, 'route-b');
 });
 
@@ -512,4 +514,138 @@ test('an unsupported effort warns once per role, route and level', async () => {
   assert.equal(first.warnings.length, 1);
   const second = await run({ profiles, info, resolved, roleId: 'librarian' });
   assert.equal(second.warnings.length, 0, 'the same fallback is not reported twice');
+});
+
+// ------------------------------------------------- host selection API (0.3)
+function selectionAgent(roleId, initial) {
+  let current = { ...initial };
+  const selects = [];
+  const listeners = [];
+  const agent = {
+    session: {
+      header: { origin: 'subagent', delegationDepth: 1 },
+      ownEvents: () => [{ type: 'subagent/descriptor', data: { version: 3, mode: 'continuable', provider: 'spawn', label: roleId + ' · sync' } }],
+    },
+    ctx: { on: (event, handler, options) => { listeners.push({ event, handler, options }); return () => {}; } },
+    model: {
+      current: () => ({ ...current }),
+      select: (selection) => { selects.push({ ...selection }); current = { ...selection }; },
+    },
+  };
+  return { agent, selects, listeners };
+}
+
+test('selection sync moves a role child to its configured effort through agent.model.select', async () => {
+  const { ctx } = harness({
+    profiles: profileFor('oracle', { provider: BASE, model: PRO, effort: 'max', temperature: 0.1 }),
+    info: { [BASE + '/' + PRO]: { reasoning: { efforts: [{ id: 'high' }, { id: 'max' }] } } },
+  });
+  apply(ctx, { profileId: 'p' });
+  const { agent, selects } = selectionAgent('oracle', { provider: BASE, model: PRO });
+  assert.equal(await syncRoleSelection(ctx, agent), true);
+  assert.deepEqual(selects, [{ provider: BASE, model: PRO, reasoningEffort: 'max' }]);
+  assert.equal(await syncRoleSelection(ctx, agent), false, 'a matching selection is not rewritten');
+  assert.equal(selects.length, 1);
+});
+
+test('selection sync follows a live route change before the next request', async () => {
+  const { ctx } = harness({
+    profiles: profileFor('designer', { provider: 'openrouter', model: 'qwen3-coder', effort: 'high', temperature: 0.7 }),
+    info: { [QWEN]: { reasoning: { efforts: [{ id: 'high' }] } } },
+  });
+  apply(ctx, { profileId: 'p' });
+  const { agent, selects } = selectionAgent('designer', { provider: BASE, model: PRO, reasoningEffort: 'max' });
+  assert.equal(await syncRoleSelection(ctx, agent), true);
+  assert.deepEqual(selects, [{ provider: 'openrouter', model: 'qwen3-coder', reasoningEffort: 'high' }]);
+});
+
+test('selection sync never applies an effort the model metadata cannot verify', async () => {
+  const { ctx, warnings } = harness({
+    profiles: profileFor('designer', { provider: 'fake', model: 'unverified-select', effort: 'max', temperature: 0.1 }),
+    info: {},
+  });
+  apply(ctx, { profileId: 'p' });
+  const { agent, selects } = selectionAgent('designer', { provider: BASE, model: PRO, reasoningEffort: 'high' });
+  assert.equal(await syncRoleSelection(ctx, agent), false);
+  assert.deepEqual(selects, [], 'an unverified level must not replace the step selection');
+  assert.match(warnings.join('\n'), /metadata is unavailable/);
+});
+
+test('an unverified saved effort no longer patches the request away from the fixed selection', async () => {
+  const resolved = { provider: BASE, model: PRO, reasoningEffort: 'high', temperature: 0.1 };
+  const { result, warnings } = await run({
+    profiles: profileFor('librarian', { provider: 'fake', model: 'unverified-request', effort: 'max', temperature: 0.1 }),
+    info: {},
+    resolved,
+    roleId: 'librarian',
+  });
+  assert.deepEqual(result, resolved);
+  assert.match(warnings.join('\n'), /metadata is unavailable/);
+});
+
+test('on a selection-verifying host the request hook keeps the step selection and only changes controls', async () => {
+  const { ctx } = harness({
+    profiles: profileFor('oracle', { provider: 'openrouter', model: 'qwen3-coder', effort: 'high', temperature: 0.7 }),
+    info: { [QWEN]: { reasoning: { efforts: [{ id: 'high' }] }, defaultMaxTokens: 32000 } },
+  });
+  const handlers = [];
+  apply({ ...ctx, on: (event, handler) => { handlers.push({ event, handler }); return () => {}; } }, { profileId: 'p' });
+  const request = handlers.find((entry) => entry.event === 'agent/request').handler;
+  const { agent } = selectionAgent('oracle', { provider: BASE, model: PRO, reasoningEffort: 'max' });
+  const resolved = { provider: BASE, model: PRO, reasoningEffort: 'max', temperature: 0.1, maxTokens: 128000 };
+  const result = await request({ agent }, async () => resolved);
+  assert.equal(result.provider, BASE, 'provider stays the fixed step selection');
+  assert.equal(result.model, PRO, 'model stays the fixed step selection');
+  assert.equal(result.reasoningEffort, 'max', 'effort stays the fixed step selection');
+  assert.equal(result.temperature, 0.7, 'temperature is still adjustable in the request hook');
+});
+
+test('agent creation applies the live role selection before the first step', async () => {
+  const { ctx } = harness({
+    profiles: profileFor('oracle', { provider: BASE, model: PRO, effort: 'max', temperature: 0.1 }),
+    info: { [BASE + '/' + PRO]: { reasoning: { efforts: [{ id: 'max' }] } } },
+  });
+  const handlers = [];
+  apply({ ...ctx, on: (event, handler) => { handlers.push({ event, handler }); return () => {}; } }, { profileId: 'p' });
+  const created = handlers.find((entry) => entry.event === 'agent/created').handler;
+  const { agent, selects } = selectionAgent('oracle', { provider: BASE, model: PRO });
+  await created({ agent });
+  assert.deepEqual(selects, [{ provider: BASE, model: PRO, reasoningEffort: 'max' }]);
+});
+
+test('creation, pre-step, and tool post-execute hooks reconcile the live selection', async () => {
+  const profiles = { p: { roles: { oracle: { provider: BASE, model: PRO, effort: 'high', temperature: 0.1 } } } };
+  const info = { [BASE + '/' + PRO]: { reasoning: { efforts: [{ id: 'high' }, { id: 'max' }] } } };
+  const { ctx } = harness({ profiles, info });
+  const handlers = [];
+  apply({ ...ctx, on: (event, handler) => { handlers.push({ event, handler }); return () => {}; } }, { profileId: 'p' });
+  const created = handlers.find((entry) => entry.event === 'agent/created').handler;
+  const post = handlers.find((entry) => entry.event === 'tools/post-execute').handler;
+  const { agent, selects, listeners } = selectionAgent('oracle', { provider: BASE, model: PRO });
+  await created({ agent });
+  assert.deepEqual(selects, [{ provider: BASE, model: PRO, reasoningEffort: 'high' }], 'creation picks the live effort');
+  const step = listeners.find((entry) => entry.event === 'agent/pre-step');
+  assert.ok(step, 'the child receives a per-step selection listener');
+  profiles.p.roles.oracle.effort = 'max';
+  await step.handler({ agent }, async () => ({ kind: 'enter', messages: [] }));
+  assert.deepEqual(selects.at(-1), { provider: BASE, model: PRO, reasoningEffort: 'max' }, 'a step reconciles the next selection');
+  profiles.p.roles.oracle.effort = 'high';
+  let nextCalled = false;
+  await post({ agent }, {}, async () => { nextCalled = true; return undefined; });
+  assert.equal(nextCalled, true, 'the tool post-execute hook always continues the waterfall');
+  assert.deepEqual(selects.at(-1), { provider: BASE, model: PRO, reasoningEffort: 'high' }, 'a tool result reconciles before the next step');
+});
+
+test('selection sync re-follows a live parent route change without restarting', async () => {
+  const parent = parentAgent({ provider: 'openrouter', model: 'qwen3-coder', reasoningEffort: 'low', maxTokens: 32000 });
+  const { ctx } = harness({
+    profiles: { p: { roles: { oracle: { effort: 'none', temperature: 0.1 } } } },
+    info: { [QWEN]: { reasoning: { efforts: [{ id: 'low' }] }, defaultMaxTokens: 32000 } },
+    agents: { get: (id) => (id === 'parent-live' ? parent : undefined) },
+  });
+  apply(ctx, { profileId: 'p' });
+  const { agent, selects } = selectionAgent('oracle', { provider: BASE, model: PRO, reasoningEffort: 'max' });
+  agent.session.header = { ...agent.session.header, parentSession: 'parent-live' };
+  assert.equal(await syncRoleSelection(ctx, agent), true);
+  assert.deepEqual(selects, [{ provider: 'openrouter', model: 'qwen3-coder', reasoningEffort: 'low' }]);
 });

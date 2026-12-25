@@ -133,7 +133,7 @@ test('channel priority remains explicit file > snapshot > live settings > legacy
 
 function requestHarness(llm) {
   let listener;
-  applyRequests({ effect: fn => fn(), on: (_name, fn) => { listener = fn; }, get: () => llm });
+  applyRequests({ effect: fn => fn(), on: (name, fn) => { if (name === 'agent/request') listener = fn; }, get: () => llm });
   return (role, resolved) => listener({ agent: { options: {}, session: { header: { origin: 'subagent', delegationDepth: 1 }, ownEvents: () => role ? [{ type: 'subagent/descriptor', data: { persona: 'oh-my-dsh-slim-role:' + role + '.' } }] : [] } } }, async () => resolved);
 }
 
@@ -143,7 +143,7 @@ test('role temperature overrides inherited temperature; none preserves effort', 
   assert.deepEqual(await requestHarness()(undefined, {}), { reasoningEffort: 'high', temperature: 0.1 });
 });
 
-test('an unsupported effort on the mounted route is dropped; a failed lookup fails open', async t => {
+test('an unsupported effort on the mounted route is dropped; a failed lookup keeps the fixed selection', async t => {
   const f = fixture(t); f.save({ roles: { fixer: { effort: 'xhigh' } } });
   const run = requestHarness({ resolveModelInfo: async (provider, model) => { assert.equal(provider, 'actual'); assert.equal(model, 'actual-model'); return { reasoning: { efforts: [{ id: 'low' }] } }; } });
   // 0.8.4: a level the mounted model does not offer is dropped (the model
@@ -151,7 +151,7 @@ test('an unsupported effort on the mounted route is dropped; a failed lookup fai
   // gates new saves, this path serves configuration written outside it.
   const dropped = await run('fixer', { provider: 'actual', model: 'actual-model', reasoningEffort: 'xhigh' });
   assert.equal('reasoningEffort' in dropped, false, 'the undeclared level is dropped instead of failing dispatch');
-  assert.equal((await requestHarness({ resolveModelInfo: async () => { throw new Error('unknown'); } })('fixer', {})).reasoningEffort, 'xhigh');
+  assert.equal((await requestHarness({ resolveModelInfo: async () => { throw new Error('unknown'); } })('fixer', {})).reasoningEffort, undefined);
   assert.equal((await requestHarness({ resolveModelInfo: () => { throw new Error('must not query unchanged effort'); } })('fixer', { reasoningEffort: 'xhigh' })).reasoningEffort, 'xhigh');
 });
 

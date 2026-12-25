@@ -75,22 +75,22 @@ test('rc.2 own events identify a cold-resumed fork, not its parent role', () => 
 
 test('unknown delegated role preserves effort and fills upstream temperature', async () => {
   let listener;
-  applyRoleRequests({ effect: callback => callback(), on: (_, fn) => { listener = fn; }, get: () => undefined });
+  applyRoleRequests({ effect: callback => callback(), on: (event, fn) => { if (event === 'agent/request') listener = fn; }, get: () => undefined });
   const resolved = { provider: 'p', model: 'm', reasoningEffort: 'high' };
   const output = await listener({ agent: { session: { header: { origin: 'subagent' }, ownEvents: () => [] } } }, async () => resolved);
   assert.deepEqual(output, { ...resolved, temperature: 0.1 });
 });
 
-test('metadata lookup failure retains upstream fail-open effort validation', async () => {
+test('metadata lookup failure keeps the step selection instead of applying an unverified effort', async () => {
   let listener;
   const abort = Object.assign(new Error('cancelled'), { name: 'AbortError' });
-  applyRoleRequests({ effect: callback => callback(), on: (_, fn) => { listener = fn; },
+  applyRoleRequests({ effect: callback => callback(), on: (event, fn) => { if (event === 'agent/request') listener = fn; },
     get: () => ({ resolveModelInfo: async () => { throw abort; } }) });
   const output = await listener({ agent: { session: { header: { origin: 'subagent' },
     ownEvents: () => [{ type: 'subagent/descriptor', data: { persona: 'oh-my-dsh-slim-role:oracle.' } }] } } },
     async () => ({ provider: 'unique-cancel-provider', model: 'm' }));
-  const { loadConfig } = await import('../npm-package/preset/config.js');
-  assert.equal(output.reasoningEffort, loadConfig().roles.oracle.effort);
+  assert.equal(output.reasoningEffort, undefined, 'the unverified effort is not applied');
+  assert.equal(output.provider, 'unique-cancel-provider');
 });
 
 test('stock config keeps host-known keys and drops persona/toolFilter', () => {
