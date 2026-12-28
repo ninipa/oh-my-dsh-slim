@@ -146,6 +146,7 @@ for (const scoped of [false, true]) test(`actual stock registration keeps role d
   const requests = [];
   const activations = [];
   const parent = { id: parentId, options: { provider: 'parent-provider', model: 'parent-model' },
+    model: { current: () => ({ provider: 'parent-provider', model: 'parent-model' }) },
     ctx: { scope: compositionScope, get: key => key === 'tools' ? {
       // 0.3.0 reads names(scope).restrictable; 0.2.x reads view(scope).restrictableNames.
       names: scope => { assert.equal(scope, compositionScope); return { restrictable: new Set(['read', 'write', 'edit', 'pwsh']) }; },

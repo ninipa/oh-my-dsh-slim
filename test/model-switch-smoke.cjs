@@ -90,7 +90,7 @@ const log = (...args) => console.log('[model-switch-smoke]', ...args);
       const resolve = notify; notify = undefined;
       if (resolve) resolve(seen);
       throw new Error('MODEL_SWITCH_STOP');
-    }, true);
+    }, { prepend: true });
 
     await new Promise((resolve, reject) => {
       ctx.inject(['llm', 'agents', 'subagents', 'systemPrompt'], async (c) => {

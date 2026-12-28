@@ -87,6 +87,20 @@ patch path. A failed metadata lookup no longer applies an unverified effort. Ver
 `test/selection-sync-smoke.cjs` runs the real strict validation). Known boundary: an idle child
 woken after a config edit keeps its already-fixed selection for the first step, then switches.
 
+## 0.8.15 addendum (2026-12-28): DSH 0.4.0-rc.1
+
+DSH 0.4.0-rc.1 is API-compatible with the preset runtime, but the host plugin gate enforced the
+previous `engines.dsh` ceiling (`<0.4.0-0`) and disabled every row of 0.8.14 (issue #20). 0.8.15
+admits the 0.4 line: `MAX_HOST_VERSION_EXCLUSIVE` is `0.5.0-0`, `ADMITTED_PRERELEASE_CORES` adds
+`0.4.0`, `VERIFIED_HOST_VERSIONS` adds `0.4.0-rc.1`, and both manifests carry the matching
+`engines.dsh` and peer ranges. The host retired the `tool-workflow` and `workflow-ptc` base rows;
+the host-row audit now treats a listed absence missing from the host base as `gone` (kept for
+older verified lines) instead of stale, while an unlisted or mis-scoped row still fails. Two test
+fixtures follow the 0.4 host shapes: the stock `dsh-tool-subagent` source reads
+`parent.model.current()`, and Cordis 4.3 no longer accepts the boolean `prepend` shorthand
+(`{ prepend: true }`). Verified on 0.4.0-rc.1 and 0.3.0-rc.4: T0 with host-row audit, 217 tests,
+nine smokes, plus the isolated web-host tarball acceptance; desktop 0.4.0-rc.1 user check.
+
 ## 0.8.13 addendum (2026-12-21): `subagent_result` optional-service lookup
 
 `resolveSubagentTarget()` resolved the optional `subagents` service as

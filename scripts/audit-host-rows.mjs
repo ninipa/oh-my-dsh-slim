@@ -183,9 +183,18 @@ export function auditHostRows({ referenceDir } = {}) {
   }
 
   // 4. A listed absence or divergence that no longer exists is stale bookkeeping.
+  //    This package verifies several host lines at once: a row a newer host
+  //    retired from its base (0.4.0 removed tool-workflow/workflow-ptc) keeps
+  //    its documented absence for the older verified lines instead of failing.
   for (const entry of ABSENCES) {
-    if (!handedOver.has(entry.id) || presetById.has(entry.id)) {
-      failures.push(`${entry.id}: listed in ABSENCES but the host no longer hands it to the agent plane (or the preset now composes it) — drop the entry`);
+    if (presetById.has(entry.id)) {
+      failures.push(`${entry.id}: listed in ABSENCES but the preset now composes it — drop the entry`);
+    } else if (handedOver.has(entry.id)) {
+      continue;
+    } else if (!baseById.has(entry.id)) {
+      notes.push(`gone    ${entry.id} (absent from host base; listed absence kept for older lines)`);
+    } else {
+      failures.push(`${entry.id}: listed in ABSENCES but the host no longer hands it to the agent plane — drop the entry`);
     }
   }
   for (const entry of DIVERGENCES) {

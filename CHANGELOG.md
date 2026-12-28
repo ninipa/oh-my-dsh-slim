@@ -4,6 +4,21 @@ All notable changes to oh-my-dsh-slim. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions match npm
 package releases where applicable.
 
+## [0.8.15] — DSH 0.4.0-rc.1 compatibility
+
+DSH 0.4.0-rc.1 was published as the new `latest` and the previous `engines.dsh` upper bound
+`<0.4.0-0` caused the host plugin gate to disable every row of this package (issue #20).
+
+- **Admit the 0.4 line.** `MAX_HOST_VERSION_EXCLUSIVE` is now `0.5.0-0`;
+  `ADMITTED_PRERELEASE_CORES` adds `0.4.0`; `VERIFIED_HOST_VERSIONS` adds `0.4.0-rc.1`; both manifests
+  carry the matching `engines.dsh` and peer ranges.
+- **Host-row audit.** DSH 0.4.0 removed the `tool-workflow` and `workflow-ptc` rows from `dsh-base`;
+  the audit no longer lists them as deliberate absences (the preset still composes neither).
+- **Test fixtures for the 0.4 host shapes.** The stock `dsh-tool-subagent` source now reads
+  `parent.model.current()`, so the runtime fixture provides that reader; and Cordis 4.3 removed the
+  boolean shorthand for `prepend`, so the model-switch smoke passes `{ prepend: true }`.
+- **Verification.** On 0.4.0-rc.1: T0 (including the host-row audit), 217 tests, and nine smokes.
+
 ## [0.8.14] — DSH 0.2.2+/0.3 fixed-selection compatibility for role models
 
 DSH 0.2.2+ (including 0.3) fixes each step's model selection in `preStep`; `prepareRequest()`

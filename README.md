@@ -1,6 +1,6 @@
 # oh-my-dsh-slim
 
-**oh-my-dsh-slim · 0.8.14 · DSH 0.2–0.3 compatibility line**
+**oh-my-dsh-slim · 0.8.15 · DSH 0.2–0.4 compatibility line**
 
 A port of [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim)'s specialist
 subagent delegation for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH):
@@ -8,10 +8,10 @@ an orchestrator plus five enabled specialist roles, delivered as a **declarative
 preset**. It mounts from the plugin bundle; it is not a standalone application or a preset
 directory to copy.
 
-> **Host range: `>=0.2.0-rc.2 <0.4.0-0`; tested hosts: DSH 0.2.0-rc.2, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.4, 0.2.2-rc.5, 0.3.0-rc.1 and 0.3.0-rc.4 (full zero-model matrix on the 0.2.2 and 0.3 lines). DSH 0.2.2-rc.3 was additionally exercised on the official desktop with three live delegations.** The gate is
-> a per-core allowlist: 0.2.0, 0.2.1, 0.2.2 and 0.3.0 prereleases, stable releases and later patches are admitted;
+> **Host range: `>=0.2.0-rc.2 <0.5.0-0`; tested hosts: DSH 0.2.0-rc.2, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.4, 0.2.2-rc.5, 0.3.0-rc.1, 0.3.0-rc.4, 0.4.0-rc.1 (full zero-model matrix on the 0.2.2, 0.3 and 0.4 lines). DSH 0.2.2-rc.3 was additionally exercised on the official desktop with three live delegations.** The gate is
+> a per-core allowlist: 0.2.0, 0.2.1, 0.2.2, 0.3.0 and 0.4.0 prereleases, stable releases and later patches are admitted;
 > prereleases of an unlisted core (for example `0.3.1-rc.1` or `0.2.3-rc.1`) are refused until a release
-> admits them. Upgrade policy: retain compatibility across the 0.2 and 0.3 lines while the required APIs
+> admits them. Upgrade policy: retain compatibility across the 0.2, 0.3 and 0.4 lines while the required APIs
 > remain available; verify new host releases before claiming support.
 > **DSH ≤0.1.5: stay on `oh-my-dsh-slim@0.5.3`.** Hosts between that line and rc.2 must upgrade DSH.
 > 0.6.1 passed 101 automated tests, six base-composition installed-host smoke sentinels, and the five
@@ -22,6 +22,13 @@ directory to copy.
 
 Persona text is adapted from oh-my-opencode-slim (MIT © 2025 alvinunreal), with attribution
 retained. See [LICENSE](./LICENSE). 中文版见 [README.zh.md](./README.zh.md).
+
+> **0.8.15 (2026-12-28): DSH 0.4.0-rc.1 support.** Admitted the 0.4 line (host range
+> `<0.5.0-0`, per-core allowlist adds 0.4.0, verified 0.4.0-rc.1). The host retired the
+> `tool-workflow` / `workflow-ptc` base rows; the row audit now expects their absence. Test fixtures
+> follow the 0.4 host shapes (`parent.model.current()` in the stock subagent source, and
+> `{ prepend: true }` instead of the removed boolean listener shorthand). Verified on 0.4.0-rc.1:
+> T0, 217 tests, nine smokes.
 
 > **0.8.14 (2026-12-25): role selection is applied through `agent.model.select()` before steps.** DSH
 > 0.2.2+ fixed each step's model selection in `preStep` and rejects any provider/model/effort
@@ -223,7 +230,7 @@ are enabled, and a single enabled seat is an ordinary read-only delegation.
 The desktop App exclusively manages its `desktop` profile. Install/update/remove through its plugin manager, **not** `dsh plugin --profile desktop`. Enter this pinned package spec:
 
 ```text
-oh-my-dsh-slim@0.8.14
+oh-my-dsh-slim@0.8.15
 ```
 
 Install by exact version from the release notes rather than a moving tag, and never substitute a
@@ -233,7 +240,7 @@ source and release tags: [ninipa/oh-my-dsh-slim](https://github.com/ninipa/oh-my
 The CLI commands below apply only to non-desktop-managed profiles:
 
 ```bash
-dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.14
+dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.15
 ```
 
 For a local checkout instead, install the repository root — its export map serves the same modules

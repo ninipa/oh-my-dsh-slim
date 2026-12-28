@@ -1,16 +1,16 @@
 # oh-my-dsh-slim
 
-**oh-my-dsh-slim · 0.8.14 · DSH 0.2–0.3 兼容版本线**
+**oh-my-dsh-slim · 0.8.15 · DSH 0.2–0.4 兼容版本线**
 
 在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）中适配
 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) 的角色委派体系：
 **orchestrator + 5 个启用的专职角色**，交付为从插件组合包挂载的**声明式原生 agent 预设**，
 不是独立应用，也不需要手工复制预设目录。
 
-> **宿主范围：`>=0.2.0-rc.2 <0.4.0-0`；实测宿主：DSH 0.2.0-rc.2、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.5、0.2.2-rc.1、0.2.2-rc.4、0.2.2-rc.5、0.3.0-rc.1 与 0.3.0-rc.4（0.2.2 与 0.3 两条线均为完整零模型矩阵）。DSH 0.2.2-rc.3 另在官方桌面以 3 路真实委派验证。**
-> 门禁是 per-core 白名单：0.2.0、0.2.1、0.2.2 与 0.3.0 的预发布/稳定/后续补丁放行；未列入 core 的
+> **宿主范围：`>=0.2.0-rc.2 <0.5.0-0`；实测宿主：DSH 0.2.0-rc.2、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.5、0.2.2-rc.1、0.2.2-rc.4、0.2.2-rc.5、0.3.0-rc.1、0.3.0-rc.4 与 0.4.0-rc.1（0.2.2、0.3 与 0.4 三条线均为完整零模型矩阵）。DSH 0.2.2-rc.3 另在官方桌面以 3 路真实委派验证。**
+> 门禁是 per-core 白名单：0.2.0、0.2.1、0.2.2、0.3.0 与 0.4.0 的预发布/稳定/后续补丁放行；未列入 core 的
 > 预发布（例如 `0.3.1-rc.1`、`0.2.3-rc.1`）会被拒绝，直到有版本明确放行。
-> 升级策略：所需 API 不变时维持 0.2 与 0.3 两条版本线兼容，验证新宿主后才宣称实测支持。
+> 升级策略：所需 API 不变时维持 0.2、0.3 与 0.4 版本线兼容，验证新宿主后才宣称实测支持。
 > **DSH ≤0.1.5 请继续使用 `oh-my-dsh-slim@0.5.3`。** 中间版本需要升级 DSH。
 > 0.6.1 已通过 101 项自动测试、六项隔离已安装宿主基础组合 smoke，以及 web 组合传输层五项哨兵
 > （web smoke 已在普通 npm/CLI 宿主上独立复现）。用户接受中文待办网页的桌面委派复测为成功；
@@ -18,6 +18,12 @@
 
 Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署名。
 见 [LICENSE](./LICENSE)。English version: [README.md](./README.md)。
+
+> **0.8.15（2026-12-28）：支持 DSH 0.4.0-rc.1。** 放行 0.4 线（宿主范围
+> `<0.5.0-0`，per-core 白名单加入 0.4.0，已验证 0.4.0-rc.1）。新宿主移除了 `tool-workflow` /
+> `workflow-ptc` 两行，行审计改为预期其不存在。测试夹具跟随 0.4 宿主形态（stock subagent 源码中的
+> `parent.model.current()`，以及用 `{ prepend: true }` 替代已移除的布尔监听器简写）。已在
+> 0.4.0-rc.1 验证：T0、217 项测试、九个 smoke。
 
 > **0.8.14（2026-12-25）：角色选择在步准备前通过 `agent.model.select()` 落定。** DSH 0.2.2+ 在
 > `preStep` 固定每步的模型 selection，`agent/request` 返回不同的 provider/model/effort 会被拒绝；
@@ -174,7 +180,7 @@ Persona 适配自 oh-my-opencode-slim（MIT © 2025 alvinunreal），保留署�
 桌面 App 的 `desktop` profile **只能通过桌面插件管理器管理**，不能使用 `dsh plugin --profile desktop`。在管理器的安装入口填写固定版本：
 
 ```text
-oh-my-dsh-slim@0.8.14
+oh-my-dsh-slim@0.8.15
 ```
 
 请按发布说明中的明确版本安装，不要依赖浮动 tag，也不要替换为持续变动的开发分支。
@@ -184,7 +190,7 @@ oh-my-dsh-slim@0.8.14
 以下 CLI 命令仅适用于非桌面管理的 profile：
 
 ```bash
-dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.14
+dsh plugin --profile <profile> add oh-my-dsh-slim@0.8.15
 ```
 
 本地 checkout 也可——安装仓库根目录即可，其 export map 提供与发布包相同的模块：
